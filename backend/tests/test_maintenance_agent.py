@@ -437,9 +437,10 @@ async def test_recheck_after_cursor_passed_is_queued_instead_of_lost(client, ses
 async def test_digest_is_deduplicated_and_rechecks_current_responsibility(
     client, sessionmaker_fixture
 ):
+    from app.models.identity import User
     from app.models.notification import BusinessNotification
     from app.seed.dev_seed import USER_DIRECTOR
-    from app.services import outbox
+    from app.services import notifications, outbox
     from app.services.maintenance_access import actor_context
     from app.services.maintenance_jobs import flush_digests
     from app.services.notification_targets import resolve
@@ -462,6 +463,29 @@ async def test_digest_is_deduplicated_and_rechecks_current_responsibility(
             )
         ).all()
         assert len(rows) == 1
+        notice = rows[0]
+        current_summary = notice.summary
+        assert "AI 工作空间" in current_summary
+        assert "智能体中心" not in current_summary
+        notice.summary = "你负责的知识资产有维护待办，请进入平台智能体中心查看并处理。"
+        recipient = await session.get(User, USER_BOSS)
+        recipient.wecom_user_id = "test-digest-recipient"
+        await session.commit()
+        prepared = await notifications._prepare_delivery(session, notice)
+        assert prepared.content == current_summary
+        inbox = await client.get("/api/v1/notifications/inbox", headers=headers())
+        assert inbox.status_code == 200
+        group = next(g for g in inbox.json()["items"] if g["latest"]["id"] == str(notice.id))
+        assert group["latest"]["summary"] == current_summary
+        events = await client.get(
+            "/api/v1/notifications/inbox/events",
+            headers=headers(),
+            params={"group_id": group["id"], "snapshot_at": inbox.json()["snapshot_at"]},
+        )
+        assert events.status_code == 200
+        event = events.json()["items"][0]
+        assert event["summary"] == current_summary
+        assert event["target"]["resource_id"] == str(notice.target_id)
         caller = await actor_context(session, USER_BOSS, "boss")
         assert (await resolve(session, caller, rows[0])).action_required
         asset = await session.get(KnowledgeAsset, KA_COMPANY_L2)

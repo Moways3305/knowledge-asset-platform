@@ -16,6 +16,17 @@ from app.services.notification_targets import VisibleNotificationTarget, preload
 from app.services.notification_targets import resolve as resolve_notification_target
 from app.services.storage import LocalFileStorage
 
+MAINTENANCE_DIGEST_SUMMARY = (
+    "从平台通知中心打开本次巡检提醒，即可在 AI 工作空间查看对应知识库的维护事项。"
+)
+
+
+def notification_summary(row: BusinessNotification) -> str:
+    # Maintenance digests have a fixed navigation hint, including previously stored digests.
+    if row.event_type == "maintenance.digest":
+        return MAINTENANCE_DIGEST_SUMMARY
+    return row.summary
+
 
 def _is_ops_viewer(caller: CallerContext) -> bool:
     """运维面板可见性（与 ops.py `_require_ops_viewer` 同口径）。"""
@@ -48,12 +59,13 @@ def _out(
     task_status, task_group, next_action_label = _task_projection(
         row, visible.status, visible.action_required
     )
+    summary = notification_summary(row)
     return BusinessNotificationOut(
         id=row.id,
         event_type=row.event_type,
         category=row.category,
         title=row.title,
-        summary=row.summary,
+        summary=summary,
         created_at=row.created_at,
         is_read=row.read_at is not None,
         read_at=row.read_at,
@@ -64,8 +76,7 @@ def _out(
         action_required=visible.action_required,
         next_action_label=visible.next_action_label or next_action_label,
         failure_reason=(
-            visible.failure_reason
-            or (row.summary if task_status in {"failed", "partial"} else None)
+            visible.failure_reason or (summary if task_status in {"failed", "partial"} else None)
         ),
         recovery_suggestion=(
             visible.recovery_suggestion

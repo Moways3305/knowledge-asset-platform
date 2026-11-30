@@ -17,6 +17,9 @@ try {
     const settings = {model_ref: "system_default", daily_hour: 2, weekly_day: 6, digest_hour: 9, overdue_days: 7, required_tags: [], required_sections: [], similarity_threshold: .85, max_body_chars: 24000};
     const policy = {id: "policy", library_key: "company", name: "公司知识库", enabled: true, content_authorized: true, revision: 1, settings, can_configure: true};
     let runs = Array.from({length: 20}, (_, i) => ({id: `run-${i}`, policy_id: "policy", kind: "full", status: i ? "partial" : "running", can_retry: !!i, target_count: 3050, completed_count: i ? 3047 : 28, incomplete_count: i ? 3 : 0, skipped_count: 0, reasons: {}, started_at: `2026-11-${String(16 - Math.floor(i/2)).padStart(2,"0")}T08:00:00Z`, finished_at: i ? "2026-11-16T08:20:00Z" : null}));
+    // A historical run finished processing every asset without completing all its checks.
+    runs[1] = {...runs[1], completed_count: 0, incomplete_count: 3050};
+    runs[2] = {...runs[2], completed_count: 3045, skipped_count: 2};
     let hold = null, release, pending = 0, detailCalls = 0, listCalls = 0, deleted = 0;
     const scope = {assessed_at: runs[0].started_at, visible_count: 3051, target_count: 3050, excluded_counts: {archived: 1}};
     await context.route("**/api/**", async route => {
@@ -68,7 +71,17 @@ try {
       assert.equal(await composer.inputValue(), draft);
     };
     await openRuns();
-    await page.locator(".agent-history-table tbody tr").first().waitFor();
+    const rows = page.locator(".agent-history-table tbody tr");
+    const expectCounts = async (container, labels) => {
+      for (const label of labels) await container.getByText(label, {exact: true}).waitFor();
+    };
+    await expectCounts(rows.nth(0), ["已处理 28 份", "共 3,050 份", "尚未处理 3,022 份", "检查完成 28 份", "检查未完成 0 份", "已跳过 0 份"]);
+    const historicalCounts = ["已处理 3,050 份", "共 3,050 份", "检查完成 0 份", "检查未完成 3,050 份", "已跳过 0 份"];
+    await expectCounts(rows.nth(1), ["检查均未完成", ...historicalCounts]);
+    await expectCounts(rows.nth(2), ["已处理 3,050 份", "检查完成 3,045 份", "检查未完成 3 份", "已跳过 2 份"]);
+    await rows.nth(1).getByRole("button", {name: "查看巡检详情"}).click();
+    await expectCounts(page.getByRole("dialog", {name: "巡检详情"}), historicalCounts);
+    await page.getByRole("button", {name: "关闭详情"}).click();
     await page.screenshot({path: path.join(out, `compact-${width}.png`), fullPage: true, animations: "disabled"});
     const rowHeight = await page.locator(".agent-history-table tbody tr").first().evaluate(el => el.getBoundingClientRect().height);
     if (width >= 1024) assert.ok(rowHeight <= 120, `history row height is ${rowHeight}px at viewport ${width}px`);
