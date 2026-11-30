@@ -11,6 +11,7 @@ import { ApiError } from "../api/http";
 import Button from "../components/Button";
 import ConfirmDialog from "../components/ConfirmDialog";
 import { formatBeijingTime } from "../utils/time";
+import MaintenanceRunCounts from "./MaintenanceRunCounts";
 
 const active = (run: ScanRun) => ["queued", "running"].includes(run.status);
 const labels: Record<string, string> = {
@@ -108,14 +109,16 @@ export default function MaintenanceRunList({
               <th aria-label="选择" />
               <th>巡检 / 提交时间</th>
               <th>状态</th>
-              <th>处理进度</th>
-              <th>未完成 / 跳过</th>
+              <th>处理数量与检查结果</th>
               <th>操作</th>
             </tr>
           </thead>
           <tbody>
             {runs.map((run) => {
-              const processed = run.completed_count + run.incomplete_count + run.skipped_count;
+              const allIncomplete =
+                run.status === "partial" &&
+                run.target_count > 0 &&
+                run.incomplete_count === run.target_count;
               return (
                 <tr key={run.id}>
                   <td>
@@ -141,29 +144,13 @@ export default function MaintenanceRunList({
                     <span className={`agent-status agent-status-${run.status}`}>
                       {run.target_count === 0 && !active(run)
                         ? "无检查对象"
-                        : labels[run.status] || run.status}
+                        : allIncomplete
+                          ? "检查均未完成"
+                          : labels[run.status] || run.status}
                     </span>
                   </td>
-                  <td>
-                    <span className="agent-history-count">
-                      {processed.toLocaleString()} / {run.target_count.toLocaleString()}
-                    </span>
-                    <progress
-                      aria-label="已处理资料"
-                      value={processed}
-                      max={Math.max(1, run.target_count)}
-                    />
-                    <small>
-                      {run.target_count === 0
-                        ? "未检查资料，详情中可核对范围"
-                        : `完成检查 ${run.completed_count.toLocaleString()} 份`}
-                    </small>
-                  </td>
-                  <td className="agent-history-count">
-                    <span className={run.incomplete_count ? "agent-count-warning" : ""}>
-                      {run.incomplete_count.toLocaleString()}
-                    </span>{" "}
-                    / {run.skipped_count.toLocaleString()}
+                  <td className="agent-history-results">
+                    <MaintenanceRunCounts run={run} />
                   </td>
                   <td>
                     <div className="agent-history-actions">

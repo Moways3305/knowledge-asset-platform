@@ -418,6 +418,9 @@ it("opens zero-target legacy history and distinguishes today's scope from missin
   vi.mocked(api.fetchAgentRuns).mockResolvedValue([{ ...run, status: "completed" }]);
   mount("runs");
   await screen.findByText("无检查对象");
+  for (const label of ["共", "已处理", "检查完成", "检查未完成", "已跳过"]) {
+    expect(screen.getByText(`${label} 0 份`)).toBeInTheDocument();
+  }
   fireEvent.click(screen.getByRole("button", { name: "查看巡检详情" }));
   await screen.findByRole("dialog", { name: "巡检详情" });
   expect(await screen.findByText(/这是一条旧版巡检记录/)).toBeInTheDocument();

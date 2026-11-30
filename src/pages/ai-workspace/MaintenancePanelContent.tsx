@@ -517,7 +517,7 @@ export default function MaintenancePanelContent({
       {tab === "runs" && data && (
         <section className="agent-panel" aria-label="巡检记录">
           <p className="agent-note">
-            完成检查不代表没有问题。未完成项会保留原因，已有问题不会因此自动关闭。
+            每份资料按结果计数一次。检查完成的资料也可能有维护问题，未完成原因可在详情中查看。
           </p>
           {!policy?.can_configure ? (
             <p>巡检记录由知识库管理人查看。</p>
