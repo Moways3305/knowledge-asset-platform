@@ -44,7 +44,12 @@ from app.schemas.notification import (
 from app.schemas.permission import CallerContext
 from app.services import audit as audit_service
 from app.services import notification_delivery as delivery
-from app.services.notification_reader import _out, _visible_chunks
+from app.services.notification_reader import (
+    MAINTENANCE_DIGEST_SUMMARY,
+    _out,
+    _visible_chunks,
+    notification_summary,
+)
 from app.services.notification_recipients import RecipientPage
 from app.services.notification_targets import VisibleNotificationTarget
 from app.services.notification_targets import resolve as resolve_notification_target
@@ -60,7 +65,7 @@ _EVENT_COPY = {
     "maintenance.digest": (
         "knowledge",
         "知识维护巡检摘要",
-        "你负责的知识资产有维护待办，请进入平台智能体中心查看并处理。",
+        MAINTENANCE_DIGEST_SUMMARY,
     ),
     "maintenance.ops": (
         "indexing",
@@ -838,7 +843,7 @@ async def _prepare_delivery(session: AsyncSession, row: BusinessNotification):
         return delivery.Failure("target_unavailable", terminal=True, expired=True)
     if not user.wecom_user_id:
         return delivery.Failure("recipient_unavailable")
-    return delivery.Message(user.wecom_user_id, row.title, row.summary)
+    return delivery.Message(user.wecom_user_id, row.title, notification_summary(row))
 
 
 async def _record_delivery(session, row, failed: bool, trace_id: str | None):

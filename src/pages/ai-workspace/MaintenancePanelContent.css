@@ -253,7 +253,7 @@
   grid-template-columns: 16px minmax(0, 1fr) auto;
   align-items: start;
   gap: 4px 8px;
-  padding: 8px 0;
+  padding: 6px 0;
   border-top: 1px solid var(--agent-line);
 }
 .maintenance-panel-content .agent-history-table td {
@@ -268,42 +268,29 @@
   align-items: baseline;
   gap: 0 8px;
 }
-.maintenance-panel-content .agent-history-table td:nth-child(4) {
-  grid-column: 2;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0 8px;
-}
+.maintenance-panel-content .agent-history-results,
 .maintenance-panel-content .agent-history-table td:last-child {
   grid-column: 2 / -1;
 }
-.maintenance-panel-content .agent-history-table td:nth-child(5) {
-  grid-column: 3;
-  white-space: nowrap;
-}
-.maintenance-panel-content .agent-history-table td:nth-child(5)::before {
-  content: "未完成 / 跳过 ";
-  color: var(--agent-muted);
-}
-.agent-history-table time,
-.agent-history-table small {
+.agent-history-table time {
   display: block;
   margin-top: 0;
   font-size: 11px;
   color: var(--agent-muted);
 }
-.agent-history-table progress {
-  display: block;
-  order: 1;
-  flex-basis: 100%;
-  width: 100%;
-  height: 3px;
-  margin: 2px 0 3px;
-  accent-color: var(--agent-accent);
-}
-.agent-history-count {
+.agent-run-counts,
+.agent-run-outcomes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  line-height: 1.4;
   font-variant-numeric: tabular-nums;
+}
+.agent-run-counts > span {
+  color: var(--agent-muted);
+}
+.agent-run-outcomes {
+  flex-basis: 100%;
 }
 .agent-count-warning {
   color: #a65c0b;

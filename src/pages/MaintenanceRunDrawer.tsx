@@ -7,6 +7,7 @@ import Button from "../components/Button";
 import DetailDrawer from "../components/DetailDrawer";
 import PagePagination from "../components/PagePagination";
 import { formatBeijingTime } from "../utils/time";
+import MaintenanceRunCounts from "./MaintenanceRunCounts";
 
 const exclusions: Record<string, string> = {
   archived: "已归档",
@@ -137,6 +138,7 @@ export default function MaintenanceRunDrawer({
               ? `结束：${formatBeijingTime(data.finished_at)}`
               : `最近进展：${formatBeijingTime(data.last_progress_at || data.started_at)}`}
           </p>
+          <MaintenanceRunCounts run={data} />
           {waiting && (
             <p className="agent-report-warning">
               {data.status === "queued"
