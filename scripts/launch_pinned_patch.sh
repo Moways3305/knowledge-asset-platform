@@ -13,6 +13,10 @@ case "${1:-}" in
     KAP_SCRIPT="$KAP_SCRIPT_DIR/deploy_maintenance_counts_update.py"
     KAP_REVISION=87a4b66e3f3a4582357be087920f8fa8771ef5c7
     ;;
+  product-motion)
+    KAP_SCRIPT="$KAP_SCRIPT_DIR/deploy_product_motion_update.py"
+    KAP_REVISION=8ecd00e1b1643263a2e44bfa81e531ad4ce560ab
+    ;;
   *) echo '请选择已固定的发布配置。' >&2; exit 2 ;;
 esac
 test -f "$KAP_SCRIPT"

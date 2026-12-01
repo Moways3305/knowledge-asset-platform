@@ -583,6 +583,8 @@ try {
     await page.getByRole("heading", { name: "今天，想推进什么？" }).waitFor();
     await page.getByLabel("消息", { exact: true }).fill("请整理访谈计划");
     await page.getByRole("button", { name: "发送消息" }).click();
+    // This fixture completes before the very first poll of a newly created session.
+    await page.locator(".aw-answer-content.aw-result-arrived").waitFor();
     await page.getByRole("button", { name: /访谈计划.*文档/ }).click();
     await page.getByRole("tab", { name: "编辑", exact: true }).click();
     await page
@@ -604,6 +606,10 @@ try {
     complete(runs.at(-1));
     await page.clock.fastForward(2500);
     await page.getByRole("button", { name: "发送消息" }).waitFor();
+    assert.equal(await page.locator(".aw-answer-content.aw-result-arrived").count(), 1);
+    assert.equal(await page.locator(".aw-answer-content").first().evaluate(
+      el => el.classList.contains("aw-result-arrived"),
+    ), false, "receiving a new answer must not replay the first one");
     assert.equal(await page.getByLabel("消息", { exact: true }).inputValue(), "这条消息暂时不发送");
     assert.ok(
       await inputNode.evaluate((el) => el.isConnected),
