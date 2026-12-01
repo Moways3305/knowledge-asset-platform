@@ -136,18 +136,27 @@
   color: #646d7b;
   border-radius: 5px;
 }
+.login-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 20px;
+}
 .login-panel .login-primary,
 .login-panel .login-wecom {
-  width: 100%;
-  min-height: 46px;
+  width: fit-content;
+  max-width: 100%;
+  min-height: var(--action-height);
+  padding: 5px 12px;
   border-radius: 7px;
   font-weight: 600;
-  font-size: 15px;
+  font-size: 13px;
+  line-height: 1.35;
 }
 .login-panel .login-primary {
-  margin-top: 26px;
-  border: 1px solid #336df4;
-  background: #336df4;
+  border: 1px solid var(--control-primary-fill);
+  background: var(--control-primary-fill);
   color: #fff;
 }
 .login-panel .login-primary:hover:not(:disabled) {
@@ -157,7 +166,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: 6px;
   border: 1px solid #cfd6e2;
   background: #fff;
   color: #1f2329;
@@ -168,21 +177,6 @@
 .login-panel .login-wecom:hover:not(:disabled) {
   background: #f5f8ff;
   border-color: #adc2f4;
-}
-.login-divider {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  color: #8a919e;
-  font-size: 12px;
-  margin: 24px 0;
-}
-.login-divider::before,
-.login-divider::after {
-  content: "";
-  height: 1px;
-  background: #e4e8ef;
-  flex: 1;
 }
 .login-panel :is(input, button):focus-visible {
   outline: 3px solid #91b3ff;
@@ -244,5 +238,14 @@
   }
   .login-subtitle {
     margin-bottom: 22px;
+  }
+}
+
+@media (max-width: 700px), (pointer: coarse) {
+  .login-panel .login-reveal {
+    inset-block-start: 1px;
+    inset-inline-end: 1px;
+    width: 44px;
+    height: 44px;
   }
 }

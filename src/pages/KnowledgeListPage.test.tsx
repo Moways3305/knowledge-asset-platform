@@ -329,7 +329,11 @@ describe("KnowledgeListPage reference implementation", () => {
       expect(within(path).queryByRole("button", { name: "华东交付项目" })).not.toBeInTheDocument(),
     );
     fireEvent.click(within(path).getByRole("button", { name: "知识资产库" }));
-    expect(await within(path).findByText("全库搜索")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "全库搜索" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(path).not.toBeInTheDocument();
   });
 
   it("opens third-level company folders and retains the parent navigation", async () => {
@@ -864,9 +868,10 @@ describe("KnowledgeListPage reference implementation", () => {
     await waitFor(() =>
       expect(screen.queryByText("正在读取可进入的目录…")).not.toBeInTheDocument(),
     );
-    expect(screen.getByRole("button", { name: /公司库/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /项目库/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /个人库/ })).toBeInTheDocument();
+    const scopes = within(screen.getByRole("navigation", { name: "资料范围" }));
+    expect(scopes.getByRole("button", { name: /公司库/ })).toBeInTheDocument();
+    expect(scopes.getByRole("button", { name: /项目库/ })).toBeInTheDocument();
+    expect(scopes.getByRole("button", { name: /个人库/ })).toBeInTheDocument();
     expect(fetchKnowledgeDirectories).toHaveBeenLastCalledWith({});
     expect(fetchKnowledgePage).not.toHaveBeenCalled();
     expect(screen.queryByText("供应链优化项目")).not.toBeInTheDocument();

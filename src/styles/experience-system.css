@@ -118,8 +118,9 @@
 .detail-drawer-header button {
   flex: 0 0 auto;
   display: grid;
-  width: 34px;
-  height: 34px;
+  width: var(--control-icon-size);
+  height: var(--control-icon-size);
+  padding: 0;
   place-items: center;
   border: 1px solid transparent;
   border-radius: var(--radius-md);

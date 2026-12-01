@@ -688,11 +688,13 @@
     border-bottom: 1px solid var(--knowledge-line);
   }
   .kdetail-page .kdetail-property-toggle {
-    display: flex;
+    display: inline-flex;
     gap: 8px;
     align-items: center;
-    width: 100%;
-    padding: 14px 24px;
+    width: fit-content;
+    max-width: 100%;
+    justify-self: start;
+    padding: 8px 16px;
     border: 0;
     background: transparent;
     color: var(--knowledge-muted);
@@ -863,10 +865,10 @@
     gap: 10px;
   }
   .kdetail-page .kdetail-primary-action .action-group-primary {
-    flex: 1 1 auto;
+    flex: 0 1 auto;
   }
   .kdetail-page .kdetail-primary-action .btn-primary {
-    width: 100%;
+    width: fit-content;
   }
   .kdetail-page .kdetail-reading-surface {
     padding: 24px 18px 32px !important;
@@ -883,9 +885,6 @@
   .kdetail-page .kdetail-version-area,
   .kdetail-page .kdetail-management-content {
     padding: 20px 16px;
-  }
-  .kdetail-page .kdetail-property-toggle {
-    padding: 14px 16px;
   }
   .kdetail-page .kdetail-properties {
     grid-template-columns: 1fr;

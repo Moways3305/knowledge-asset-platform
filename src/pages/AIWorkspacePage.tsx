@@ -679,6 +679,7 @@ function Workspace() {
       /* Optional visual preference only. */
     }
   }
+  const [wideMaintenance, setWideMaintenance] = useState(false);
   const title =
     view === "chat"
       ? state.detail?.session.title || (agent?.label ?? (sessionId ? "会话" : "新建会话"))
@@ -698,7 +699,7 @@ function Workspace() {
       data-motion={motion ? "on" : "off"}
       data-preview={
         maintenancePanel
-          ? width < 900
+          ? width < 900 || wideMaintenance
             ? "full"
             : "open"
           : showPreview
@@ -833,6 +834,20 @@ function Workspace() {
             <span>{title}</span>
           </div>
           <div className="aw-inline-actions">
+            {compact && (
+              <Link
+                to="/"
+                className="aw-text-button"
+                onClick={(event) => {
+                  if (maintenanceDirtyRef.current) {
+                    event.preventDefault();
+                    protectConfiguration(() => routeNavigate("/"));
+                  }
+                }}
+              >
+                返回工作台
+              </Link>
+            )}
             {agentKey && view === "chat" && (
               <WorkspaceIconButton
                 label="新建 Agent 任务"
@@ -1214,7 +1229,11 @@ function Workspace() {
                     </span>
                     <span>
                       <ShieldCheck size={12} />
-                      按当前身份访问资料
+                      {selected.context
+                        ? (state.options?.contexts.find(
+                            (context) => context.key === selected.context,
+                          )?.label ?? "此前知识库不可用")
+                        : "仅当前会话"}
                     </span>
                   </div>
                   {state.options && !state.options.models.length && (
@@ -1312,6 +1331,16 @@ function Workspace() {
                   <h2 className="aw-maintenance-title" ref={maintenanceHeading} tabIndex={-1}>
                     {maintenancePanelTitles[maintenancePanel]}
                   </h2>
+                  {width >= 900 && (
+                    <button
+                      type="button"
+                      className="aw-plain-button"
+                      aria-pressed={wideMaintenance}
+                      onClick={() => setWideMaintenance(!wideMaintenance)}
+                    >
+                      {wideMaintenance ? "并排查看会话" : "展开工作区"}
+                    </button>
+                  )}
                   <WorkspaceIconButton label="关闭维护面板" onClick={() => closeMaintenancePanel()}>
                     <X />
                   </WorkspaceIconButton>
@@ -1380,10 +1409,18 @@ function Workspace() {
                         </span>
                       </summary>
                       <div className="aw-agent-description">
-                        <p>
-                          任务与进展保存在会话里；需要确认的操作会先列出具体内容，产物可在右侧预览。
-                        </p>
+                        {item.key === "knowledge-maintenance" && (
+                          <p>检查所选知识库，列出需复核的资料，并记录每次巡检的发现。</p>
+                        )}
                         <p>{item.tools.map((tool) => tool.label).join(" · ")}</p>
+                        {item.key === "knowledge-maintenance" && (
+                          <Link
+                            className="aw-text-button"
+                            to={maintenancePanelHref("", { panel: "issues" })}
+                          >
+                            查看已有问题
+                          </Link>
+                        )}
                         <Link className="aw-text-button" to={agentConversationHref(item.key)}>
                           开始任务
                           <ChevronRight />
@@ -1546,6 +1583,14 @@ function Workspace() {
       {dialog === "context" && (
         <WorkspaceDialog title="添加上下文" onClose={() => setDialog(null)}>
           <p className="aw-muted">选择当前对话使用的知识库；可访问范围仍由你的权限决定。</p>
+          <Link
+            className="aw-text-button"
+            to="/help?article=access-rules"
+            target="_blank"
+            rel="noreferrer"
+          >
+            了解知识库的可见范围
+          </Link>
           <label className="aw-context-choice">
             <input
               type="radio"

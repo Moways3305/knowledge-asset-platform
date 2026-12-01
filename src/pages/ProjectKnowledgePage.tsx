@@ -252,6 +252,16 @@ function ProjectKnowledgeWorkspace({
     [],
   );
 
+  const [projectToolsOpen, setProjectToolsOpen] = useState(false);
+  const filterCount = [
+    assetStatus,
+    confidentialityLevel,
+    updatedFrom,
+    updatedTo,
+    includeArchived,
+    sortBy !== "updated_at",
+    sortDirection !== "desc",
+  ].filter(Boolean).length;
   const hasActiveFilters = Boolean(
     keyword ||
     assetStatus ||
@@ -661,29 +671,43 @@ function ProjectKnowledgeWorkspace({
                 <Upload size={16} aria-hidden="true" />
                 上传资料
               </Link>
-              {project.projectRole === "project_manager" && (
-                <CreateKnowledgeDirectoryButton scope="project" projectId={project.projectId} />
-              )}
-              <HistoryBackButton
-                className="product-button is-secondary is-small"
-                fallback={`/project/${project.projectId}`}
+              <button
+                className="product-button is-secondary pk-tools-toggle"
+                type="button"
+                aria-expanded={projectToolsOpen}
+                aria-controls="pk-project-tools"
+                onClick={() => setProjectToolsOpen(!projectToolsOpen)}
               >
-                返回项目空间
-              </HistoryBackButton>
-              <label className="pk-project-switcher" htmlFor="pk-project-switcher-header">
-                <span>切换项目</span>
-                <select
-                  id="pk-project-switcher-header"
-                  value={project.projectId}
-                  onChange={(event) => onSwitch(event.target.value)}
+                项目操作
+              </button>
+              <div
+                id="pk-project-tools"
+                className={`pk-secondary-actions${projectToolsOpen ? " is-open" : ""}`}
+              >
+                {project.projectRole === "project_manager" && (
+                  <CreateKnowledgeDirectoryButton scope="project" projectId={project.projectId} />
+                )}
+                <HistoryBackButton
+                  className="product-button is-secondary"
+                  fallback={`/project/${project.projectId}`}
                 >
-                  {projects.map((item) => (
-                    <option key={item.projectId} value={item.projectId}>
-                      {item.projectName}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  返回项目空间
+                </HistoryBackButton>
+                <label className="pk-project-switcher" htmlFor="pk-project-switcher-header">
+                  <span>切换项目</span>
+                  <select
+                    id="pk-project-switcher-header"
+                    value={project.projectId}
+                    onChange={(event) => onSwitch(event.target.value)}
+                  >
+                    {projects.map((item) => (
+                      <option key={item.projectId} value={item.projectId}>
+                        {item.projectName}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
             </div>
           }
         />
@@ -692,25 +716,9 @@ function ProjectKnowledgeWorkspace({
           <form className="pk-filter-form" onSubmit={submitKeyword}>
             <FilterBar
               ariaLabel="项目知识筛选"
-              actions={
-                <>
-                  <span className="pk-result-total">共 {result.total} 条</span>
-                  <button className="product-button is-primary is-small" type="submit">
-                    搜索
-                  </button>
-                  <button
-                    className="product-button is-ghost is-small"
-                    type="button"
-                    disabled={!hasActiveFilters && !keywordInput}
-                    onClick={resetFilters}
-                  >
-                    重置
-                  </button>
-                </>
-              }
+              actions={<span className="pk-result-total">共 {result.total} 条</span>}
             >
               <div className="pk-keyword-field">
-                <Search size={16} aria-hidden="true" />
                 <label className="sr-only" htmlFor="project-knowledge-keyword">
                   关键词
                 </label>
@@ -720,46 +728,49 @@ function ProjectKnowledgeWorkspace({
                   onChange={(event) => setKeywordInput(event.target.value)}
                   placeholder="按标题或标签搜索"
                 />
+                <button type="submit" className="pk-submit-search" aria-label="搜索" title="搜索">
+                  <Search size={16} aria-hidden="true" />
+                </button>
               </div>
-              <label className="pk-select-field" htmlFor="pk-filter-status">
-                <span className="sr-only">资产状态</span>
-                <select
-                  id="pk-filter-status"
-                  aria-label="资产状态"
-                  value={assetStatus}
-                  onChange={(event) => {
-                    updateQuery({ asset_status: event.target.value });
-                  }}
-                >
-                  <option value="">状态：全部</option>
-                  {ASSET_STATUSES.map((value) => (
-                    <option key={value} value={value}>
-                      状态：{assetStatusLabel[value]}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="pk-select-field" htmlFor="pk-filter-confidentiality">
-                <span className="sr-only">保密级别</span>
-                <select
-                  id="pk-filter-confidentiality"
-                  aria-label="保密级别"
-                  value={confidentialityLevel}
-                  onChange={(event) => {
-                    updateQuery({ confidentiality: event.target.value });
-                  }}
-                >
-                  <option value="">保密：全部</option>
-                  {CONFIDENTIALITY_LEVELS.map((value) => (
-                    <option key={value} value={value}>
-                      保密：{value}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <details className="pk-more-filters">
-                <summary>更多筛选</summary>
+              <details className="pk-more-filters" data-active={filterCount > 0 || undefined}>
+                <summary>筛选{filterCount > 0 && `（${filterCount}）`}</summary>
                 <div className="pk-more-filter-panel">
+                  <label className="pk-select-field" htmlFor="pk-filter-status">
+                    <span className="sr-only">资产状态</span>
+                    <select
+                      id="pk-filter-status"
+                      aria-label="资产状态"
+                      value={assetStatus}
+                      onChange={(event) => {
+                        updateQuery({ asset_status: event.target.value });
+                      }}
+                    >
+                      <option value="">状态：全部</option>
+                      {ASSET_STATUSES.map((value) => (
+                        <option key={value} value={value}>
+                          状态：{assetStatusLabel[value]}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="pk-select-field" htmlFor="pk-filter-confidentiality">
+                    <span className="sr-only">保密级别</span>
+                    <select
+                      id="pk-filter-confidentiality"
+                      aria-label="保密级别"
+                      value={confidentialityLevel}
+                      onChange={(event) => {
+                        updateQuery({ confidentiality: event.target.value });
+                      }}
+                    >
+                      <option value="">保密：全部</option>
+                      {CONFIDENTIALITY_LEVELS.map((value) => (
+                        <option key={value} value={value}>
+                          保密：{value}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
                   <label htmlFor="pk-filter-updated-from">
                     <span>更新开始</span>
                     <input
@@ -824,6 +835,14 @@ function ProjectKnowledgeWorkspace({
                     />
                     <span>包含归档</span>
                   </label>
+                  <button
+                    className="product-button is-ghost is-small"
+                    type="button"
+                    disabled={!hasActiveFilters && !keywordInput}
+                    onClick={resetFilters}
+                  >
+                    重置
+                  </button>
                 </div>
               </details>
             </FilterBar>

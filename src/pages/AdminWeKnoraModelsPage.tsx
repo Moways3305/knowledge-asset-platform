@@ -81,6 +81,7 @@ export default function AdminWeKnoraModelsPage() {
   } = useAdminWeKnoraModels();
 
   const onboarding = useRef<ModelOnboardingHandle>(null);
+  const [registryState, setRegistryState] = useState<"loading" | "ready" | "error">("loading");
   const [registryInventory, setRegistryInventory] = useState<RegistryInventory>({
     connections: [],
     models: [],
@@ -123,19 +124,12 @@ export default function AdminWeKnoraModelsPage() {
               onClick={refreshAll}
               disabled={loading || busy}
               aria-label="刷新连接状态"
+              title="刷新连接状态"
             >
               <RefreshCw size={14} aria-hidden="true" />
             </button>
             {editable && (
               <>
-                <button
-                  className="btn-small"
-                  disabled={loading || busy}
-                  onClick={() => setEntry("settings")}
-                >
-                  <Settings2 size={16} aria-hidden="true" />
-                  模型设置
-                </button>
                 <button className="btn-small" onClick={() => onboarding.current?.connections()}>
                   供应商连接
                 </button>
@@ -146,6 +140,14 @@ export default function AdminWeKnoraModelsPage() {
                 >
                   <Plus size={16} aria-hidden="true" />
                   接入模型
+                </button>
+                <button
+                  className="btn-small"
+                  disabled={loading || busy}
+                  onClick={() => setEntry("settings")}
+                >
+                  <Settings2 size={16} aria-hidden="true" />
+                  模型设置
                 </button>
               </>
             )}
@@ -210,7 +212,8 @@ export default function AdminWeKnoraModelsPage() {
               externalState={externalState}
               knowledgeState={knowledgeState}
               canEdit={editable}
-              loading={loading}
+              loading={loading || registryState === "loading"}
+              incomplete={Boolean(error || registryState === "error")}
               onExternalAction={(action, model) => externalManager.current?.[action]?.(model)}
               onKnowledgeAction={(action, model) => knowledgeManager.current?.[action]?.(model)}
             />
@@ -220,6 +223,7 @@ export default function AdminWeKnoraModelsPage() {
               <ModelOnboarding
                 managementRef={onboarding}
                 onInventory={setRegistryInventory}
+                onInventoryState={setRegistryState}
                 onChanged={load}
                 refreshSignal={refreshSignal}
                 canEdit={editable}

@@ -14,7 +14,7 @@ from __future__ import annotations
 import logging
 import uuid
 from collections.abc import Awaitable
-from datetime import timezone
+from datetime import date, timezone
 from typing import cast
 from urllib.parse import urlsplit
 
@@ -873,12 +873,26 @@ async def ops_canonical_markdown_backfill(
 @router.get("/admin/ops/indexing/jobs", response_model=IndexingJobListResponse)
 async def ops_indexing_jobs(
     job_id: uuid.UUID | None = Query(default=None),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    operation_type: str | None = None,
+    status: str | None = None,
+    requested_date: date | None = None,
     caller: CallerContext = Depends(get_caller_context),
     session: AsyncSession = Depends(get_db),
 ) -> IndexingJobListResponse:
     """最近索引运维作业列表：仅安全统计 + 安全筛选条件 + 安全错误文案；
     绝不返回所处理资产的标题 / 原文 / 文件名 / WeKnora id / 存储引用。"""
-    return await indexing_ops_service.list_jobs(session, caller, job_id=job_id)
+    return await indexing_ops_service.list_jobs(
+        session,
+        caller,
+        job_id=job_id,
+        page=page,
+        page_size=page_size,
+        operation_type=operation_type,
+        status=status,
+        requested_date=requested_date,
+    )
 
 
 # ---------------------------------------------------------------------------

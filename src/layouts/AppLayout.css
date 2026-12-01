@@ -101,8 +101,12 @@
   --space-2xl: 48px;
 
   /* Component dimensions */
+  --action-height: 36px;
   --control-height-sm: 32px;
-  --control-height: 38px;
+  --control-height: 40px;
+  --control-height-toolbar: 36px;
+  --control-icon-size: var(--control-height-toolbar);
+  --control-primary-fill: #2862e8;
   --control-height-lg: 44px;
   --table-header-height: 40px;
   --table-row-height: 48px;
@@ -5394,6 +5398,15 @@ body {
   border-color: var(--color-accent-2);
   box-shadow: var(--shadow-md);
 }
+@media (max-width: 700px), (pointer: coarse) {
+  :root {
+    --action-height: 40px;
+    --control-height-sm: 44px;
+    --control-height: 44px;
+    --control-height-toolbar: 44px;
+  }
+}
+
 /* ================================================================
    Shared product component system
    ================================================================ */
@@ -5404,6 +5417,9 @@ body {
 .btn-small,
 .btn-small-primary,
 .btn-small-danger {
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: 100%;
   min-height: var(--control-height);
   display: inline-flex;
   align-items: center;
@@ -5415,7 +5431,7 @@ body {
   font: inherit;
   font-size: 13px;
   font-weight: 600;
-  line-height: 1;
+  line-height: 1.25;
   text-decoration: none;
   white-space: nowrap;
   cursor: pointer;
@@ -5438,8 +5454,8 @@ body {
 .product-button.is-primary,
 .btn-primary,
 .btn-small-primary {
-  border-color: var(--color-primary);
-  background: var(--color-primary);
+  border-color: var(--control-primary-fill);
+  background: var(--control-primary-fill);
   color: var(--color-text-inverse);
 }
 
@@ -5452,7 +5468,7 @@ body {
 
 .product-button.is-secondary,
 .btn-secondary,
-.btn-small {
+.btn-small:where(:not(.btn-small-primary, .btn-small-danger)) {
   border-color: var(--color-border-strong);
   background: var(--color-bg-surface);
   color: var(--color-text-body);
@@ -5460,7 +5476,7 @@ body {
 
 .product-button.is-secondary:hover:not(:disabled),
 .btn-secondary:hover:not(:disabled),
-.btn-small:hover:not(:disabled) {
+.btn-small:where(:not(.btn-small-primary, .btn-small-danger)):hover:not(:disabled) {
   border-color: var(--color-accent-1);
   background: var(--color-bg-hover);
   color: var(--color-primary);

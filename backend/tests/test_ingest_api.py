@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import delete, func, select, update
@@ -83,6 +84,52 @@ def _confirm_payload(**over):
         }[base["target_scope"]],
     )
     return base
+
+
+async def test_failed_ingest_archive_uses_last_update(client, db_session, monkeypatch):
+    now = datetime(2026, 12, 1, 12, tzinfo=timezone.utc)
+    monkeypatch.setattr("app.services.log_archive.utc_now", lambda: now)
+    cutoff = now - timedelta(days=7)
+    old = cutoff - timedelta(microseconds=1)
+    tasks = [
+        IngestTask(
+            source="path_b_upload",
+            source_file_ref="internal-ref",
+            source_file_name="file.txt",
+            created_at=old - timedelta(days=1),
+            updated_at=when,
+            status=status,
+        )
+        for status, when in [
+            ("failed", now),
+            ("failed", cutoff),
+            ("failed", old),
+            ("failed", old - timedelta(seconds=1)),
+            ("pending_confirmation", old),
+        ]
+    ]
+    db_session.add_all(tasks)
+    await db_session.commit()
+    ids = [str(task.id) for task in tasks]
+    url = "/api/v1/admin/ingest"
+
+    async def query(**params):
+        response = await client.get(url, headers=_hdr(USER_ADMIN_ONLY), params=params)
+        assert response.status_code == 200
+        assert "internal-ref" not in response.text
+        return response.json()
+
+    recent = await query(failure_window="recent")
+    assert {item["id"] for item in recent["items"]} & set(ids) == {ids[0], ids[1], ids[4]}
+    first = await query(failure_window="archived", limit=1, offset=0)
+    second = await query(failure_window="archived", limit=1, offset=1)
+    assert first["total"] == second["total"] == 2
+    assert [first["items"][0]["id"], second["items"][0]["id"]] == ids[2:4]
+    assert set(ids) <= {item["id"] for item in (await query())["items"]}
+    denied = await client.get(
+        url, headers=_hdr(USER_CONSULTANT), params={"failure_window": "archived"}
+    )
+    assert denied.status_code == 403
 
 
 async def test_business_user_create_upload_no_internal_fields(client):

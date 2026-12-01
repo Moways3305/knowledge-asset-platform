@@ -95,6 +95,7 @@ export function useReview() {
     const scope = JSON.stringify([
       completedTarget,
       focusReviewId,
+      focusProjectId,
       filters.status,
       filters.reviewType,
     ]);
@@ -117,6 +118,7 @@ export function useReview() {
         ? [await fetchReview(focusReviewId)]
         : await fetchReviews({
             queue: completedTarget ? "completed" : "open",
+            ...(focusProjectId ? { projectId: focusProjectId } : {}),
             status: filters.status || undefined,
             reviewType: filters.reviewType || undefined,
           });
@@ -147,7 +149,7 @@ export function useReview() {
     } finally {
       if (requestId === requestRef.current) setLoading(false);
     }
-  }, [completedTarget, focusReviewId]);
+  }, [completedTarget, focusReviewId, focusProjectId]);
 
   useEffect(() => {
     void load();

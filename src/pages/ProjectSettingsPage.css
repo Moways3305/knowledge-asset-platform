@@ -624,8 +624,9 @@
 }
 
 .ps74-review-actions {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
   margin-top: 11px;
 }
@@ -763,10 +764,7 @@
 
   .ps74-header-actions {
     width: 100%;
-  }
-
-  .ps74-header-actions .product-button {
-    flex: 1;
+    flex-wrap: wrap;
   }
 
   .ps74-heading h1 {

@@ -65,9 +65,12 @@
 .maintenance-panel-content .form-field-label {
   font-size: 12px;
 }
+.maintenance-panel-content .form-field select {
+  min-height: var(--control-height-toolbar);
+}
 .maintenance-panel-content .product-button,
 .is-workspace-detail .product-button {
-  min-height: 32px;
+  min-height: var(--control-height-sm);
   padding: 5px 9px;
   font-size: 12px;
 }

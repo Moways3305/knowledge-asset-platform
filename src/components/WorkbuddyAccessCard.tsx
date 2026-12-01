@@ -33,6 +33,7 @@ const suggestedPlatform = (): WorkbuddyPlatform =>
 export default function WorkbuddyAccessCard() {
   const { authMe } = useAuth();
   const isBusinessUser = authMe?.isBusinessUser ?? false;
+  const [clientKind, setClientKind] = useState("workbuddy");
   const [status, setStatus] = useState<WorkbuddyTokenStatusVM | null>(null);
   const [oneTime, setOneTime] = useState<WorkbuddyConfigVM | null>(null);
   const [busy, setBusy] = useState(false);
@@ -202,6 +203,13 @@ export default function WorkbuddyAccessCard() {
         </div>
       )}
 
+      <label className="wb-client-picker">
+        要连接的工具{" "}
+        <select value={clientKind} onChange={(event) => setClientKind(event.target.value)}>
+          <option value="workbuddy">WorkBuddy</option>
+          <option value="other">其他 MCP 客户端</option>
+        </select>
+      </label>
       <ol className="wb-guide">
         <li className="wb-guide-step">
           <div className="wb-step-number">1</div>
@@ -290,13 +298,20 @@ export default function WorkbuddyAccessCard() {
               远程地址及 Bearer 凭证可用于支持该鉴权方式的 MCP
               客户端；按客户端格式填写，勿覆盖已有配置。
             </p>
-            <ol className="wb-client-steps">
-              <li>WorkBuddy 示例：打开“专家·技能·连接器” → “自定义连接器” → “配置 MCP”。</li>
-              <li>
-                只合并 <code>mcpServers.kap</code>，保留已有 MCP 节点并保存。
-              </li>
-              <li>完全退出 WorkBuddy 后重新打开；若出现信任提示，请核对地址后手动确认。</li>
-            </ol>
+            {clientKind === "workbuddy" ? (
+              <ol className="wb-client-steps">
+                <li>WorkBuddy 示例：打开“专家·技能·连接器” → “自定义连接器” → “配置 MCP”。</li>
+                <li>
+                  只合并 <code>mcpServers.kap</code>，保留已有 MCP 节点并保存。
+                </li>
+                <li>完全退出 WorkBuddy 后重新打开；若出现信任提示，请核对地址后手动确认。</li>
+              </ol>
+            ) : (
+              <p>
+                在客户端的 MCP
+                设置中新建远程连接，按该客户端的字段填写远程地址和授权凭证，然后保存。
+              </p>
+            )}
           </div>
         </li>
 
@@ -304,7 +319,7 @@ export default function WorkbuddyAccessCard() {
           <div className="wb-step-number">4</div>
           <div className="wb-step-body">
             <h3>用一次只读调用完成验证</h3>
-            <p>让 WorkBuddy“列出我可访问的项目”，然后刷新。只有真实鉴权请求成功才会显示已连接。</p>
+            <p>让所选工具“列出我可访问的项目”，然后刷新。只有真实鉴权请求成功才会显示已连接。</p>
             {status?.enabled && !connected && (
               <button type="button" onClick={() => void loadStatus()}>
                 刷新连接状态

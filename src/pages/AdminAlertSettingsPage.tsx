@@ -22,6 +22,16 @@ const dedupLabel: Record<string, string> = {
   daily: "每日合并",
 };
 
+function thresholdUnit(unit: string | null | undefined) {
+  return (
+    ({ events: "次", minutes: "分钟", days: "天", versions: "个版本" } as Record<string, string>)[
+      unit ?? ""
+    ] ??
+    unit ??
+    ""
+  );
+}
+
 export default function AdminAlertSettingsPage() {
   const [rules, setRules] = useState<AlertRuleDTO[]>([]);
   const [editingIds, setEditingIds] = useState<Set<string>>(new Set());
@@ -214,7 +224,7 @@ export default function AdminAlertSettingsPage() {
                     {filteredRules.map((rule) => (
                       <tr key={rule.id} className={!rule.enabled ? "is-disabled" : undefined}>
                         <td data-label="级别">
-                          <span className={`secops-pill severity-${rule.severity}`}>
+                          <span className="secops-pill">
                             {severityLabel[rule.severity] ?? "未分级"}
                           </span>
                         </td>
@@ -236,7 +246,7 @@ export default function AdminAlertSettingsPage() {
                           <div className="secops-threshold">
                             <div className="alert-threshold-value">
                               <span>{rule.threshold ?? "—"}</span>
-                              <span>{rule.threshold_unit ?? ""}</span>
+                              <span>{thresholdUnit(rule.threshold_unit)}</span>
                             </div>
                           </div>
                           {rowErrors[rule.id] && !editingIds.has(rule.id) && (
@@ -344,7 +354,7 @@ export default function AdminAlertSettingsPage() {
                     setDrafts((current) => ({ ...current, [editingRule.id]: event.target.value }))
                   }
                 />
-                <span>{editingRule.threshold_unit ?? ""}</span>
+                <span>{thresholdUnit(editingRule.threshold_unit)}</span>
               </div>
             </label>
             <p>保存后按新阈值执行此规则，通知渠道和启用状态保持当前设置。</p>

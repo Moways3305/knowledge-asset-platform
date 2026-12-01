@@ -94,6 +94,8 @@ export default function MyUploadsPanel({
     };
   }, [duplicate, scope, since, status, until, requestedTask]);
 
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const filterCount = [scope, status, duplicate, since, until].filter(Boolean).length;
   const filtered = Boolean(scope || status || duplicate || since || until);
   return (
     <section className="my-uploads" aria-labelledby="my-uploads-title">
@@ -118,7 +120,21 @@ export default function MyUploadsPanel({
           </button>
         </p>
       )}
-      <div className="my-uploads-filters" aria-label="上传记录筛选">
+      <button
+        className="btn-secondary my-uploads-filter-toggle"
+        type="button"
+        aria-controls="my-upload-filters"
+        aria-expanded={filtersOpen}
+        onClick={() => setFiltersOpen(!filtersOpen)}
+      >
+        {filtersOpen ? "收起筛选" : "筛选记录"}
+        {filterCount > 0 && `（${filterCount}）`}
+      </button>
+      <div
+        id="my-upload-filters"
+        className={`my-uploads-filters${filtersOpen ? " is-open" : ""}`}
+        aria-label="上传记录筛选"
+      >
         <label>
           <span>目标范围</span>
           <select value={scope} onChange={(e) => setFilter("upload_scope", e.target.value)}>

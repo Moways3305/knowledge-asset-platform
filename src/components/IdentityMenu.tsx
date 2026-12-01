@@ -29,7 +29,7 @@ export function wecomOAuthModeForUserAgent(userAgent: string): "client" | "web_q
  * 固定宽度的浮层里，因此长邮箱、长项目名、失败文案都只在浮层内换行，
  * 绝不撑坏顶部命令栏（解决旧顶栏登录失败变形问题）。
  */
-export default function IdentityMenu() {
+export default function IdentityMenu({ triggerLabel }: { triggerLabel?: string } = {}) {
   // 身份来自全局 AuthProvider（与导航过滤、页面守卫共享同一份 /auth/me）。
   const { authMe, capabilities, status, setAuthMe, reload } = useAuth();
   const location = useLocation();
@@ -186,13 +186,19 @@ export default function IdentityMenu() {
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
       >
-        <span className={`idm-avatar ${authMe ? "" : "idm-avatar-anon"}`}>{initial}</span>
-        <span className="idm-trigger-text">
-          <span className="idm-trigger-name">{name}</span>
-          <span className="idm-trigger-role">
-            {authMe ? `当前：${activeRoleLabel}` : "点击登录"}
-          </span>
-        </span>
+        {triggerLabel ? (
+          <span>{triggerLabel}</span>
+        ) : (
+          <>
+            <span className={`idm-avatar ${authMe ? "" : "idm-avatar-anon"}`}>{initial}</span>
+            <span className="idm-trigger-text">
+              <span className="idm-trigger-name">{name}</span>
+              <span className="idm-trigger-role">
+                {authMe ? `当前：${activeRoleLabel}` : "点击登录"}
+              </span>
+            </span>
+          </>
+        )}
         <ChevronDown size={15} className="idm-chevron" />
       </button>
 

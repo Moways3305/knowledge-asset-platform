@@ -271,6 +271,19 @@ describe("AdminWeKnoraModelsPage modal workspace", () => {
     expect(screen.queryByText("internal-job-id")).not.toBeInTheDocument();
   });
 
+  it.each([
+    ["weknora_not_configured", "知识库模型服务尚未配置"],
+    ["temporarily_unavailable", "知识库配置暂时无法加载，请刷新后重试。"],
+  ])(
+    "keeps independent external models visible for foundation error %s",
+    async (reason, message) => {
+      vi.mocked(fetchWeknoraModels).mockRejectedValue(new ApiError(503, reason, reason));
+      renderPage();
+      expect(await screen.findByText(message)).toBeInTheDocument();
+      expect(await screen.findByRole("row", { name: /DeepSeek 对话/ })).toBeInTheDocument();
+    },
+  );
+
   it("searches across model sources and opens the correct conversation editor", async () => {
     renderPage();
     await screen.findByText("DeepSeek 对话");

@@ -524,7 +524,7 @@ describe("ProjectSettingsPage reference implementation", () => {
   it("refreshes the exact-project queue after an authorized decision", async () => {
     reviewApi.fetchReviews.mockResolvedValueOnce([actionableReview]).mockResolvedValueOnce([]);
     renderPage();
-    fireEvent.click(await screen.findByRole("button", { name: "通过" }));
+    fireEvent.click(await screen.findByRole("button", { name: "确认" }));
     await waitFor(() =>
       expect(reviewApi.approveReview).toHaveBeenCalledWith(actionableReview.id, "项目经理确认通过"),
     );
@@ -539,7 +539,7 @@ describe("ProjectSettingsPage reference implementation", () => {
       index_status: "index_failed",
     });
     renderPage();
-    fireEvent.click(await screen.findByRole("button", { name: "通过" }));
+    fireEvent.click(await screen.findByRole("button", { name: "确认" }));
     expect(
       await screen.findByText("入库处理失败，审核尚未完成。请查看任务状态后重试。"),
     ).toBeInTheDocument();
@@ -550,17 +550,17 @@ describe("ProjectSettingsPage reference implementation", () => {
     reviewApi.fetchReviews.mockResolvedValueOnce([actionableReview]).mockResolvedValueOnce([]);
     renderPage();
 
-    fireEvent.click(await screen.findByRole("button", { name: "驳回" }));
-    expect(screen.getByRole("heading", { name: "驳回项目知识" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "确认驳回" }));
+    fireEvent.click(await screen.findByRole("button", { name: "拒绝" }));
+    expect(screen.getByRole("heading", { name: "拒绝项目知识" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "确认拒绝" }));
 
-    expect(screen.getByText("请填写驳回理由")).toBeInTheDocument();
+    expect(screen.getByText("请填写拒绝原因")).toBeInTheDocument();
     expect(reviewApi.rejectReview).not.toHaveBeenCalled();
 
-    fireEvent.change(screen.getByLabelText("驳回理由"), {
+    fireEvent.change(screen.getByLabelText("拒绝原因"), {
       target: { value: "  缺少客户确认记录，请补充会议纪要。  " },
     });
-    fireEvent.click(screen.getByRole("button", { name: "确认驳回" }));
+    fireEvent.click(screen.getByRole("button", { name: "确认拒绝" }));
 
     await waitFor(() =>
       expect(reviewApi.rejectReview).toHaveBeenCalledWith(
@@ -568,7 +568,7 @@ describe("ProjectSettingsPage reference implementation", () => {
         "缺少客户确认记录，请补充会议纪要。",
       ),
     );
-    expect(screen.queryByRole("heading", { name: "驳回项目知识" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "拒绝项目知识" })).not.toBeInTheDocument();
     expect(reviewApi.fetchReviews).toHaveBeenCalledTimes(2);
   });
 

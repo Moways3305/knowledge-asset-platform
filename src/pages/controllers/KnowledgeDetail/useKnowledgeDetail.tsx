@@ -1,3 +1,4 @@
+import { visitKey, rememberVisit } from "../../../utils/recentKnowledge";
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { ApiError } from "../../../api/http";
@@ -22,6 +23,7 @@ import { safeActionError } from "./model";
 
 export function useKnowledgeDetail() {
   const { authMe, capabilities } = useAuth();
+  const historyKey = visitKey(authMe);
   const { id } = useParams<{ id: string }>();
   const location = useLocation();
   const navigate = useNavigate();
@@ -242,6 +244,7 @@ export function useKnowledgeDetail() {
     fetchKnowledgeDetail(id)
       .then((detail) => {
         if (request !== requestRef.current) return;
+        rememberVisit(historyKey, id);
         setAsset(detail);
         setLoading(false);
       })
@@ -257,7 +260,7 @@ export function useKnowledgeDetail() {
     return () => {
       requestRef.current += 1;
     };
-  }, [id, loadAttempt]);
+  }, [id, loadAttempt, historyKey]);
   return {
     loading,
     backPath,

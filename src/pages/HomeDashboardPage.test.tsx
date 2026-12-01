@@ -3,7 +3,7 @@ import { MemoryRouter, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fetchWorkbenchOverview } from "../api/workbench";
 import { fetchWorkbuddyToken } from "../api/workbuddy";
-import { fetchPeople } from "../api/admin";
+import { fetchPeople, fetchAudit, fetchIndexingJobPage } from "../api/admin";
 import { createProject } from "../api/project";
 import type { WorkbenchOverviewDTO, WorkbenchTaskItemDTO } from "../types/workbench";
 import { TASK_STATUS_INVALIDATED_EVENT } from "../workbench/taskStatusEvents";
@@ -27,7 +27,11 @@ vi.mock("../auth/AuthContext", () => ({
 }));
 vi.mock("../api/workbench", () => ({ fetchWorkbenchOverview: vi.fn() }));
 vi.mock("../api/workbuddy", () => ({ fetchWorkbuddyToken: vi.fn() }));
-vi.mock("../api/admin", () => ({ fetchPeople: vi.fn() }));
+vi.mock("../api/admin", () => ({
+  fetchPeople: vi.fn(),
+  fetchAudit: vi.fn(),
+  fetchIndexingJobPage: vi.fn(),
+}));
 vi.mock("../api/project", () => ({ createProject: vi.fn() }));
 
 function task(overrides: Partial<WorkbenchTaskItemDTO> = {}): WorkbenchTaskItemDTO {
@@ -195,6 +199,14 @@ function renderPage(initialEntry = "/") {
 
 describe("HomeDashboardPage task-first workbench", () => {
   beforeEach(() => {
+    vi.mocked(fetchAudit).mockResolvedValue({
+      items: [],
+      total: 4,
+      page: 1,
+      page_size: 1,
+      view: "metadata_only",
+    });
+    vi.mocked(fetchIndexingJobPage).mockResolvedValue({ items: [], total: 0 });
     Object.assign(auth.capabilities, {
       isAdmin: false,
       isBoss: false,
@@ -228,7 +240,7 @@ describe("HomeDashboardPage task-first workbench", () => {
     fireEvent.click(screen.getByRole("tab", { name: "进行中1" }));
     expect(screen.getByText(/处理中 · 4\/10/)).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "最近动态" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "我的项目" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "可查看的项目" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /华东交付项目.*可查看资料/ })).toHaveAttribute(
       "href",
       "/project/project-safe-1",
@@ -288,7 +300,7 @@ describe("HomeDashboardPage task-first workbench", () => {
 
   it("does not render project creation hints for non-governance users", async () => {
     renderPage();
-    expect(await screen.findByRole("heading", { name: "我的项目" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "可查看的项目" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "新建项目" })).not.toBeInTheDocument();
     expect(screen.queryByText("仅治理角色可见")).not.toBeInTheDocument();
   });
@@ -558,7 +570,12 @@ describe("HomeDashboardPage task-first workbench", () => {
     expect(
       screen.queryByRole("link", { name: /交付复盘方法|业务标题已隐藏/ }),
     ).not.toBeInTheDocument();
-    expect(screen.getByText("当前身份没有可显示的工作事项")).toBeInTheDocument();
+    expect(await screen.findByText("暂无作业记录")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /待处理异常.*4 条未处理/ })).toHaveAttribute(
+      "href",
+      "/admin/audit",
+    );
+    expect(screen.queryByRole("heading", { name: "可查看的项目" })).toBeNull();
   });
 
   it("renders a safe recoverable error without technical details", async () => {

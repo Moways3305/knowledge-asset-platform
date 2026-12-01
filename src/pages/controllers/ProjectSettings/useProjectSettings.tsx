@@ -55,6 +55,11 @@ export function useProjectSettings() {
   const [saving, setSaving] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionNote, setActionNote] = useState<string | null>(null);
+  const [memberFeedback, setMemberFeedback] = useState<{
+    id: string;
+    error: boolean;
+    text: string;
+  } | null>(null);
   const [memberBusy, setMemberBusy] = useState<string | null>(null);
   const [removeTarget, setRemoveTarget] = useState<ProjectMemberDTO | null>(null);
 
@@ -97,7 +102,7 @@ export function useProjectSettings() {
     setReviewsLoading(true);
     setReviewsError(null);
     try {
-      const authorized = await fetchReviews();
+      const authorized = await fetchReviews({ queue: "open", projectId: pid });
       if (requestId !== reviewRequestRef.current) return;
       setReviews(
         authorized.filter(
@@ -122,6 +127,8 @@ export function useProjectSettings() {
       ++reviewRequestRef.current;
       setLoading(true);
       setPageError(null);
+      setMemberFeedback(null);
+      setMemberBusy(null);
       setActionError(null);
       setActionNote(null);
       setReviews([]);
@@ -425,19 +432,27 @@ export function useProjectSettings() {
     body: { project_role?: string; status?: string },
   ) => {
     if (!projectId || !canEditProjectRoles || member.project_role === "project_manager") return;
+    const projectRequest = projectRequestRef.current;
     setMemberBusy(member.member_id);
+    setMemberFeedback(null);
     setActionError(null);
     setActionNote(null);
     try {
       const updated = await patchProjectMember(projectId, member.member_id, body);
+      if (projectRequest !== projectRequestRef.current) return;
       setMembers((current) =>
         current.map((item) => (item.member_id === updated.member_id ? updated : item)),
       );
-      setActionNote("项目成员关系已更新");
+      setMemberFeedback({ id: member.member_id, error: false, text: "已保存" });
     } catch (error) {
-      setActionError(safeError(error, "成员更新失败"));
+      if (projectRequest === projectRequestRef.current)
+        setMemberFeedback({
+          id: member.member_id,
+          error: true,
+          text: safeError(error, "成员更新失败"),
+        });
     } finally {
-      setMemberBusy(null);
+      if (projectRequest === projectRequestRef.current) setMemberBusy(null);
     }
   };
 
@@ -467,7 +482,7 @@ export function useProjectSettings() {
   const submitReject = async () => {
     const reason = rejectReason.trim();
     if (!reason) {
-      setRejectError("请填写驳回理由");
+      setRejectError("请填写拒绝原因");
       return;
     }
     if (
@@ -494,7 +509,7 @@ export function useProjectSettings() {
       setRejectReason("");
       await loadReviews(projectId);
     } catch (error) {
-      setRejectError(safeError(error, "驳回失败，请重试"));
+      setRejectError(safeError(error, "拒绝失败，请重试"));
     } finally {
       setReviewBusy(null);
     }
@@ -523,6 +538,7 @@ export function useProjectSettings() {
     openAddMemberForm,
     members,
     memberBusy,
+    memberFeedback,
     changeMember,
     handleRemoveMember,
     addMemberQuery,

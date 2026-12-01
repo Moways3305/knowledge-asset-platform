@@ -1020,10 +1020,12 @@ try {
             if (!element) return false;
             const style = getComputedStyle(element);
             const lineHeight = Number.parseFloat(style.lineHeight);
+            // A touch target can be taller than its two lines of clamped text.
+            const minHeight = Number.parseFloat(style.minHeight) || 0;
             return (
               style.webkitLineClamp === "2" &&
               Number.isFinite(lineHeight) &&
-              element.getBoundingClientRect().height <= lineHeight * 2 + 2
+              element.getBoundingClientRect().height <= Math.max(lineHeight * 2, minHeight) + 2
             );
           };
           const selectionHeader = document.querySelector(

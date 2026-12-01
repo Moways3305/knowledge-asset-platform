@@ -73,6 +73,7 @@ export default function AdminPermissionsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [agentError, setAgentError] = useState<string | null>(null);
+  const [modeFilter, setModeFilter] = useState("");
   const [groupFilter, setGroupFilter] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editValue, setEditValue] = useState(0);
@@ -83,12 +84,14 @@ export default function AdminPermissionsPage() {
     setLoading(true);
     setError(null);
     setAgentError(null);
+    let admin = false;
     try {
       const me = await fetchAuthMe();
       setCanEditRules(
         me.activeCompanyRole === "boss" || me.activeCompanyRole === "consulting_director",
       );
-      setIsAdmin(me.activeCompanyRole === "admin");
+      admin = me.activeCompanyRole === "admin";
+      setIsAdmin(admin);
     } catch {
       setCanEditRules(false);
       setIsAdmin(false);
@@ -103,6 +106,11 @@ export default function AdminPermissionsPage() {
           ? "当前身份没有权限规则查看权限。"
           : "权限规则暂时无法加载，请稍后重试。",
       );
+    }
+    if (!admin) {
+      setAgents([]);
+      setLoading(false);
+      return;
     }
     try {
       setAgents((await fetchAgentRegistry()).items);
@@ -124,8 +132,13 @@ export default function AdminPermissionsPage() {
     () =>
       rules
         .filter((rule) => !groupFilter || rule.rule_group === groupFilter)
-        .sort((left, right) => Number(left.enabled) - Number(right.enabled)),
-    [groupFilter, rules],
+        .filter((rule) => !modeFilter || (rule.effective_mode ?? "configurable") === modeFilter)
+        .sort((left, right) => {
+          const priority = (mode?: string | null) =>
+            mode === "reference" ? 2 : mode === "fixed" ? 1 : 0;
+          return priority(left.effective_mode) - priority(right.effective_mode);
+        }),
+    [groupFilter, modeFilter, rules],
   );
   const groups = useMemo(() => Array.from(new Set(rules.map((rule) => rule.rule_group))), [rules]);
 
@@ -212,7 +225,7 @@ export default function AdminPermissionsPage() {
       <WorkspaceOutline
         items={[
           { id: "permission-rules", label: "业务权限规则" },
-          { id: "permission-reference", label: "外部助手白名单" },
+          ...(isAdmin ? [{ id: "permission-reference", label: "外部助手白名单" }] : []),
         ]}
       >
         <div className="gp-governance-console">
@@ -243,23 +256,38 @@ export default function AdminPermissionsPage() {
               <PageToolbar
                 className="gp-toolbar"
                 start={
-                  <label className="gp-filter">
-                    <SlidersHorizontal size={14} />
-                    规则分组
-                    <select
-                      aria-label="规则分组"
-                      disabled={Boolean(editingId) || Boolean(savingId)}
-                      value={groupFilter}
-                      onChange={(event) => setGroupFilter(event.target.value)}
-                    >
-                      <option value="">全部分组</option>
-                      {groups.map((group) => (
-                        <option value={group} key={group}>
-                          {groupLabel[group] ?? "其他治理规则"}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                  <>
+                    <label className="gp-filter">
+                      规则用途
+                      <select
+                        value={modeFilter}
+                        disabled={Boolean(editingId || savingId)}
+                        onChange={(event) => setModeFilter(event.target.value)}
+                      >
+                        <option value="">全部用途</option>
+                        <option value="configurable">运行规则</option>
+                        <option value="fixed">固定策略</option>
+                        <option value="reference">历史参考</option>
+                      </select>
+                    </label>
+                    <label className="gp-filter">
+                      <SlidersHorizontal size={14} />
+                      规则分组
+                      <select
+                        aria-label="规则分组"
+                        disabled={Boolean(editingId) || Boolean(savingId)}
+                        value={groupFilter}
+                        onChange={(event) => setGroupFilter(event.target.value)}
+                      >
+                        <option value="">全部分组</option>
+                        {groups.map((group) => (
+                          <option value={group} key={group}>
+                            {groupLabel[group] ?? "其他治理规则"}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </>
                 }
                 end={
                   <div className="gp-toolbar-actions">
@@ -441,7 +469,7 @@ export default function AdminPermissionsPage() {
                 </table>
               </div>
             </PageSection>
-            {!agentError && (
+            {isAdmin && !agentError && (
               <PageSection
                 id="permission-reference"
                 tabIndex={-1}
@@ -456,8 +484,7 @@ export default function AdminPermissionsPage() {
                   isAdmin ? <AgentRegistrationButton onCreated={() => void load()} /> : undefined
                 }
               >
-                {agentError && <div className="gp-banner is-readonly">{agentError}</div>}
-                {hasDuplicates && !agentError && (
+                {hasDuplicates && (
                   <div className="gp-banner is-readonly" role="status">
                     检测到重复配置，已自动去重展示。
                   </div>
@@ -528,7 +555,7 @@ export default function AdminPermissionsPage() {
                           </td>
                         </tr>
                       ))}
-                      {!loading && !agentError && dedupedAgents.length === 0 && (
+                      {!loading && dedupedAgents.length === 0 && (
                         <tr>
                           <td colSpan={5} className="gp-empty">
                             <div className="gp-empty-content">
@@ -551,7 +578,7 @@ export default function AdminPermissionsPage() {
                 </div>
               </PageSection>
             )}
-            {agentError && (
+            {isAdmin && agentError && (
               <PageSection
                 id="permission-reference"
                 tabIndex={-1}

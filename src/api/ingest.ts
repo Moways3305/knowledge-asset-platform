@@ -1,6 +1,7 @@
 // 入库流水线：Path B 真实文件上传、AI 处理结果轮询、历史导入待确认任务、
 // 统一确认入库，以及 admin 入库运营列表。响应只含安全元数据（不含任何存储引用 / 路径 / URL）。
 import { apiDelete, apiGet, apiPost, apiPostNoBody, apiUpload } from "./http";
+import type { LogWindow } from "../types/ops";
 import type {
   AdminIngestListResponseDTO,
   IngestAiResultDTO,
@@ -313,8 +314,18 @@ export async function bulkConfirmIngest(input: {
 }
 
 // Admin 入库运营列表（仅安全运营元数据；admin / 治理角色，普通业务用户 403）。
-export async function fetchAdminIngest(): Promise<AdminIngestListResponseDTO> {
-  return apiGet<AdminIngestListResponseDTO>(`/api/v1/admin/ingest`);
+export async function fetchAdminIngest(
+  params: { failureWindow?: LogWindow; offset?: number; limit?: number } = {},
+  signal?: AbortSignal,
+): Promise<AdminIngestListResponseDTO> {
+  const qs = new URLSearchParams();
+  if (params.failureWindow) qs.set("failure_window", params.failureWindow);
+  if (params.offset !== undefined) qs.set("offset", String(params.offset));
+  if (params.limit !== undefined) qs.set("limit", String(params.limit));
+  return apiGet<AdminIngestListResponseDTO>(
+    qs.size ? `/api/v1/admin/ingest?${qs}` : "/api/v1/admin/ingest",
+    signal,
+  );
 }
 
 // Explicit operator tools; the server remains the permission authority.

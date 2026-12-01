@@ -1,3 +1,4 @@
+import { visitKey, rememberVisit } from "../../../utils/recentKnowledge";
 import { FileText } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -203,25 +204,32 @@ export function useKnowledgeList() {
     directory ? "directory" : "global-search",
   );
 
-  const openDetail = (assetId: string) => {
-    const requestId = ++summaryRequestRef.current;
-    setSummaryAssetId(assetId);
-    setSummaryDetail(null);
-    setSummaryError(null);
-    setRequestNote(null);
-    setSummaryLoading(true);
-    void fetchKnowledgeDetail(assetId)
-      .then((detail) => {
-        if (requestId === summaryRequestRef.current) setSummaryDetail(detail);
-      })
-      .catch(() => {
-        if (requestId === summaryRequestRef.current)
-          setSummaryError("详情暂时无法加载，请关闭后重试。");
-      })
-      .finally(() => {
-        if (requestId === summaryRequestRef.current) setSummaryLoading(false);
-      });
-  };
+  const historyKey = visitKey(authMe);
+  const openDetail = useCallback(
+    (assetId: string) => {
+      const requestId = ++summaryRequestRef.current;
+      setSummaryAssetId(assetId);
+      setSummaryDetail(null);
+      setSummaryError(null);
+      setRequestNote(null);
+      setSummaryLoading(true);
+      void fetchKnowledgeDetail(assetId)
+        .then((detail) => {
+          if (requestId === summaryRequestRef.current) {
+            setSummaryDetail(detail);
+            rememberVisit(historyKey, assetId);
+          }
+        })
+        .catch(() => {
+          if (requestId === summaryRequestRef.current)
+            setSummaryError("详情暂时无法加载，请关闭后重试。");
+        })
+        .finally(() => {
+          if (requestId === summaryRequestRef.current) setSummaryLoading(false);
+        });
+    },
+    [historyKey],
+  );
 
   useEffect(
     () => () => {
@@ -728,7 +736,7 @@ export function useKnowledgeList() {
           ),
       },
     ],
-    [detailState],
+    [detailState, openDetail],
   );
 
   const totalPages = Math.max(1, Math.ceil(result.total / result.pageSize));

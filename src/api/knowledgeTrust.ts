@@ -60,8 +60,12 @@ export interface MaintenancePage {
   page: number;
   page_size: number;
 }
-export const fetchMaintenance = (page: number) =>
-  apiGet<MaintenancePage>(`/api/v1/knowledge-maintenance?page=${page}`);
+export function fetchMaintenance(page: number, kind = "", scope = "") {
+  const query = new URLSearchParams({ page: String(page) });
+  if (kind) query.set("kind", kind);
+  if (scope) query.set("scope", scope);
+  return apiGet<MaintenancePage>(`/api/v1/knowledge-maintenance?${query}`);
+}
 export const saveTrustPolicy = (id: string, body: Record<string, unknown>) =>
   apiPatch<TrustState>(`${path(id)}/policy`, body);
 export const fetchReplacementOptions = (id: string, keyword: string) =>

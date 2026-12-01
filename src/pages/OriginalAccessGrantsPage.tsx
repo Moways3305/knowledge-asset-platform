@@ -26,6 +26,7 @@ const scopes: Record<string, string> = {
 export default function OriginalAccessGrantsPage() {
   const { query, updateQuery, currentPath } = useKnowledgeQueryState();
   const status = queryChoice<Status>(query, "status", ["", "active", "expired", "revoked"], "");
+  const requestId = query.get("request_id") || undefined;
   const offset = (queryPage(query) - 1) * 20;
   const [rows, setRows] = useState<AccessGrantHistoryDTO[]>([]);
   const [total, setTotal] = useState(0);
@@ -44,7 +45,7 @@ export default function OriginalAccessGrantsPage() {
   const load = useCallback(async () => {
     const id = ++sequence.current;
     setLoading(true);
-    const scope = JSON.stringify([status, offset]);
+    const scope = JSON.stringify([status, offset, requestId]);
     if (loadedScope.current !== scope) {
       setRows([]);
       setTotal(0);
@@ -53,7 +54,7 @@ export default function OriginalAccessGrantsPage() {
     }
     setLoadError("");
     try {
-      const result = await fetchOriginalAccessGrants(status, offset);
+      const result = await fetchOriginalAccessGrants(status, offset, requestId);
       if (id !== sequence.current) return;
       loadedScope.current = scope;
       setRows(result.items);
@@ -75,7 +76,7 @@ export default function OriginalAccessGrantsPage() {
     } finally {
       if (id === sequence.current) setLoading(false);
     }
-  }, [status, offset]);
+  }, [status, offset, requestId]);
 
   useEffect(() => {
     setFeedback("");
@@ -212,6 +213,7 @@ export default function OriginalAccessGrantsPage() {
             <option value="revoked">授权已撤销</option>
           </select>
         </label>
+        {requestId && <Link to="/original-access/grants">查看全部授权</Link>}
         <span className="gw-total">共 {total} 条</span>
       </div>
       <p className="gw-scope-note">

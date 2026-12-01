@@ -1,6 +1,8 @@
 ﻿// 运维面板 DTO。仅安全运维元数据：绝不含 WeKnora kb/doc id / 模型 id /
 // storage 引用 / source file 引用 / 下载 URL / token / 原文。
 
+export type LogWindow = "recent" | "archived";
+
 export interface ProcessingTimeoutRecoveryDTO {
   dry_run: boolean;
   scanned: number;

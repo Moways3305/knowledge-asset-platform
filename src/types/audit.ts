@@ -27,6 +27,7 @@ export interface AuditEventDTO {
 
 export interface AuditListResponseDTO {
   items: AuditEventDTO[];
+  failure_groups?: { stage: string; count: number; latest_at: string }[];
   total: number;
   page: number;
   page_size: number;

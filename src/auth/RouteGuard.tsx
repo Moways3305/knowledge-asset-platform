@@ -1,3 +1,4 @@
+import IdentityMenu from "../components/IdentityMenu";
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import LoadingError from "../components/LoadingError";
@@ -9,7 +10,7 @@ import { type Capability } from "./permissions";
 // 请求再显示「加载失败 / 404」，也不暴露接口路径 / HTTP code / denied_reason 等技术细节。
 // 后端仍是权威鉴权方：即便有人绕过前端直达接口，后端照常 403/404。
 export default function RouteGuard({ cap, children }: { cap: Capability; children: ReactNode }) {
-  const { status, capabilities } = useAuth();
+  const { status, capabilities, authMe } = useAuth();
 
   // 身份尚在加载：先占位，避免用未就绪的身份误判为「无权」。
   if (status === "loading") {
@@ -54,11 +55,19 @@ export default function RouteGuard({ cap, children }: { cap: Capability; childre
     <LoadingError
       forbidden
       forbiddenTitle="当前账号无此入口"
-      forbiddenDesc="你当前的身份没有访问该功能的权限。如需开通，请联系平台管理员。"
+      forbiddenDesc={
+        (authMe?.companyRoles?.length ?? 0) > 1
+          ? "当前身份没有此权限。可在身份菜单切换到其他工作身份。"
+          : "你当前的身份没有访问该功能的权限。"
+      }
       forbiddenAction={
-        <Link className="btn-primary" to="/">
-          返回今日工作台
-        </Link>
+        <>
+          {(authMe?.companyRoles?.length ?? 0) > 1 && <IdentityMenu triggerLabel="切换工作身份" />}
+          <Link className="btn-primary" to="/">
+            返回今日工作台
+          </Link>{" "}
+          <Link to="/help?article=identity">查看身份与权限说明</Link>
+        </>
       }
     />
   );

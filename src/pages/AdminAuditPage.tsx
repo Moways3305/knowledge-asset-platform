@@ -1,19 +1,28 @@
 import { AuditTraceButton, AgentCallButton } from "../components/operations/ReadTools";
 import CollectionWorkspace from "../components/CollectionWorkspace";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
-import { ChevronDown, ChevronRight, RefreshCw, SlidersHorizontal } from "lucide-react";
+import { ChevronDown, ChevronRight, RefreshCw } from "lucide-react";
 import { fetchAudit, markAuditProcessed } from "../api/admin";
 import { ApiError } from "../api/http";
 import { Link } from "react-router-dom";
 import { PageHeader, PageToolbar, ProductPage } from "../components/ProductLayout";
 import PagePagination from "../components/PagePagination";
-import type { AuditEventDTO } from "../types/audit";
+import { LogWindowSelect } from "../components/operations/LogWindowSelect";
+import type { LogWindow } from "../types/ops";
+import type { AuditEventDTO, AuditListResponseDTO } from "../types/audit";
 import { auditActionLabel, auditLoginSummary, auditTargetTypeLabel } from "../utils/auditDisplay";
 import { formatBeijingTime } from "../utils/time";
 
 type LogTab = "operation" | "exception" | "login";
 
 const tabLabel: Record<LogTab, string> = { operation: "操作", exception: "异常", login: "登录" };
+const stageLabel: Record<string, string> = {
+  extraction: "内容提取",
+  ocr: "文字识别",
+  processing: "文件处理",
+  content_generation: "内容生成",
+  other: "其他入库失败",
+};
 const severityLabel: Record<string, string> = {
   critical: "严重",
   error: "错误",
@@ -50,6 +59,10 @@ function stateHref(event: AuditEventDTO, view: string): string | null {
 export default function AdminAuditPage() {
   const [activeTab, setActiveTab] = useState<LogTab>("exception");
   const [items, setItems] = useState<AuditEventDTO[]>([]);
+  const [failureStage, setFailureStage] = useState("");
+  const [failureGroups, setFailureGroups] = useState<
+    NonNullable<AuditListResponseDTO["failure_groups"]>
+  >([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [view, setView] = useState("");
@@ -57,6 +70,7 @@ export default function AdminAuditPage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [filterSeverity, setFilterSeverity] = useState("");
+  const [recordWindow, setRecordWindow] = useState<LogWindow>("recent");
   const [filterProcessed, setFilterProcessed] = useState("unprocessed");
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -69,14 +83,28 @@ export default function AdminAuditPage() {
       const request = ++listRequest.current;
       setLoading(true);
       setError(null);
-      const scope = JSON.stringify([tab, pageNum, filterSeverity, filterProcessed]);
+      const exceptionWindow = tab === "exception" ? recordWindow : undefined;
+      const scope = JSON.stringify([
+        tab,
+        pageNum,
+        filterSeverity,
+        filterProcessed,
+        exceptionWindow,
+        failureStage,
+      ]);
       if (loadedScope.current !== scope) {
         setItems([]);
+        setFailureGroups([]);
+        setTotal(0);
+        setPage(pageNum);
         setExpandedId(null);
       }
       try {
         const response = await fetchAudit({
           logType: tab,
+          groupIngest: tab === "exception" && !failureStage,
+          failureStage: tab === "exception" ? failureStage || undefined : undefined,
+          recordWindow: exceptionWindow,
           severity: tab === "exception" ? filterSeverity || undefined : undefined,
           isProcessed:
             tab === "exception" && filterProcessed ? filterProcessed === "processed" : undefined,
@@ -85,6 +113,12 @@ export default function AdminAuditPage() {
         });
         if (request !== listRequest.current) return;
         loadedScope.current = scope;
+        const lastPage = Math.max(1, Math.ceil(response.total / PAGE_SIZE));
+        if (pageNum > lastPage && response.items.length === 0) {
+          void loadList(tab, lastPage);
+          return;
+        }
+        setFailureGroups(response.failure_groups ?? []);
         setItems(response.items);
         setTotal(response.total);
         setPage(response.page);
@@ -97,6 +131,7 @@ export default function AdminAuditPage() {
         if (reason instanceof ApiError && [401, 403].includes(reason.status)) {
           loadedScope.current = "";
           setItems([]);
+          setFailureGroups([]);
           setTotal(0);
           setExpandedId(null);
         }
@@ -109,7 +144,7 @@ export default function AdminAuditPage() {
         if (request === listRequest.current) setLoading(false);
       }
     },
-    [filterProcessed, filterSeverity],
+    [filterProcessed, filterSeverity, recordWindow, failureStage],
   );
 
   useEffect(() => {
@@ -184,7 +219,10 @@ export default function AdminAuditPage() {
                           disabled={Boolean(processingId)}
                           aria-selected={activeTab === tab}
                           className={activeTab === tab ? "is-active" : ""}
-                          onClick={() => setActiveTab(tab)}
+                          onClick={() => {
+                            setFailureStage("");
+                            setActiveTab(tab);
+                          }}
                         >
                           {tabLabel[tab]}
                         </button>
@@ -195,7 +233,12 @@ export default function AdminAuditPage() {
                     <div className="secops-toolbar-actions">
                       {activeTab === "exception" && (
                         <div className="secops-filters">
-                          <SlidersHorizontal size={14} aria-hidden="true" />
+                          <LogWindowSelect
+                            label="异常记录范围"
+                            value={recordWindow}
+                            onChange={setRecordWindow}
+                            disabled={Boolean(processingId)}
+                          />
                           <label>
                             级别
                             <select
@@ -225,7 +268,9 @@ export default function AdminAuditPage() {
                           </label>
                         </div>
                       )}
-                      <span className="secops-count">共 {total} 条</span>
+                      <span className="secops-count">
+                        共 {total + failureGroups.reduce((sum, group) => sum + group.count, 0)} 条
+                      </span>
                       <button
                         className="btn-small"
                         onClick={() => {
@@ -240,213 +285,265 @@ export default function AdminAuditPage() {
                 />
               }
             >
-              <div className="secops-table-wrap">
-                <table data-responsive-table className="secops-table">
-                  <thead>
-                    <tr>
-                      <th className="secops-time-heading">时间</th>
-                      <th>{activeTab === "login" ? "用户" : "事项"}</th>
-                      <th>{activeTab === "login" ? "结果" : "操作人"}</th>
-                      <th>{activeTab === "exception" ? "级别" : "角色"}</th>
-                      <th>{activeTab === "exception" ? "状态" : "对象"}</th>
-                      {activeTab === "exception" && <th>操作</th>}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {logs.map((item) => (
-                      <Fragment key={item.id}>
-                        <tr
-                          className={
-                            activeTab === "exception" && !item.is_processed ? "is-actionable" : ""
-                          }
-                        >
-                          <td data-label="时间" className="secops-time">
-                            {formatBeijingTime(item.created_at)}
-                          </td>
-                          <td
-                            data-label={activeTab === "login" ? "用户" : "事项"}
-                            className="secops-primary"
+              {activeTab === "exception" && failureStage && (
+                <div className="audit-group-scope">
+                  <strong>{stageLabel[failureStage]} · 逐条记录</strong>
+                  <button type="button" className="btn-small" onClick={() => setFailureStage("")}>
+                    返回异常汇总
+                  </button>
+                </div>
+              )}
+              {activeTab === "exception" && failureGroups.length > 0 && (
+                <section className="audit-failure-groups" aria-label="同类入库失败">
+                  {failureGroups.map((group) => (
+                    <div key={group.stage} className="audit-group-scope">
+                      <strong>
+                        {stageLabel[group.stage]} · {group.count} 条异常
+                      </strong>
+                      <span>最近发生于 {formatBeijingTime(group.latest_at)}</span>
+                      <button
+                        type="button"
+                        className="btn-small"
+                        onClick={() => setFailureStage(group.stage)}
+                      >
+                        查看记录
+                      </button>
+                    </div>
+                  ))}
+                </section>
+              )}
+              {(logs.length > 0 || !failureGroups.length) && (
+                <div className="secops-table-wrap">
+                  <table data-responsive-table className="secops-table">
+                    <thead>
+                      <tr>
+                        <th className="secops-time-heading">时间</th>
+                        <th>{activeTab === "login" ? "用户" : "事项"}</th>
+                        <th>{activeTab === "login" ? "结果" : "操作人"}</th>
+                        <th>{activeTab === "exception" ? "级别" : "角色"}</th>
+                        <th>{activeTab === "exception" ? "状态" : "对象"}</th>
+                        {activeTab === "exception" && <th>操作</th>}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {logs.map((item) => (
+                        <Fragment key={item.id}>
+                          <tr
+                            className={
+                              activeTab === "exception" &&
+                              !item.is_processed &&
+                              (item.severity === "critical" || item.severity === "error")
+                                ? "is-actionable"
+                                : ""
+                            }
                           >
-                            {activeTab === "login"
-                              ? (item.actor_name ?? "未知用户")
-                              : auditActionLabel(item.action)}
-                            {item.trace_id && <AuditTraceButton traceId={item.trace_id} />}
-                            {item.target_type === "agent_call" &&
-                              item.target_id &&
-                              view === "governance" && <AgentCallButton callId={item.target_id} />}
-                          </td>
-                          <td data-label={activeTab === "login" ? "结果" : "操作人"}>
-                            {activeTab === "login"
-                              ? auditLoginSummary(item)
-                              : (item.actor_name ?? "系统操作")}
-                          </td>
-                          <td data-label={activeTab === "exception" ? "级别" : "角色"}>
-                            {activeTab === "exception" ? (
-                              <span
-                                className={`secops-pill severity-${item.severity ?? "unknown"}`}
-                              >
-                                {severityLabel[item.severity ?? ""] ?? "未分级"}
-                              </span>
-                            ) : (
-                              safeRole(item)
-                            )}
-                          </td>
-                          <td data-label={activeTab === "exception" ? "状态" : "对象"}>
-                            {activeTab === "exception" ? (
-                              <span
-                                className={`secops-pill ${item.is_processed ? "is-done" : "is-pending"}`}
-                              >
-                                {item.is_processed ? "已处理" : "未处理"}
-                              </span>
-                            ) : (
-                              auditTargetTypeLabel(item.target_type)
-                            )}
-                          </td>
-                          {activeTab === "exception" && (
-                            <td data-label="操作">
-                              <div className="secops-row-actions">
-                                {stateHref(item, view) && (
-                                  <Link className="secops-state-link" to={stateHref(item, view)!}>
-                                    {item.target_type === "ingest_task"
-                                      ? "查看入库管理"
-                                      : "查看当前状态"}
-                                  </Link>
+                            <td data-label="时间" className="secops-time">
+                              {formatBeijingTime(item.created_at)}
+                            </td>
+                            <td
+                              data-label={activeTab === "login" ? "用户" : "事项"}
+                              className="secops-primary"
+                            >
+                              {activeTab === "login"
+                                ? (item.actor_name ?? "未知用户")
+                                : auditActionLabel(item.action)}
+                              {activeTab !== "exception" && item.trace_id && (
+                                <AuditTraceButton traceId={item.trace_id} />
+                              )}
+                              {item.target_type === "agent_call" &&
+                                item.target_id &&
+                                view === "governance" && (
+                                  <AgentCallButton callId={item.target_id} />
                                 )}
-                                <button
-                                  className="btn-small secops-detail-toggle"
-                                  onClick={() =>
-                                    setExpandedId(expandedId === item.id ? null : item.id)
-                                  }
-                                  aria-expanded={expandedId === item.id}
-                                  aria-label="展开详情"
+                            </td>
+                            <td data-label={activeTab === "login" ? "结果" : "操作人"}>
+                              {activeTab === "login"
+                                ? auditLoginSummary(item)
+                                : (item.actor_name ?? "系统操作")}
+                            </td>
+                            <td data-label={activeTab === "exception" ? "级别" : "角色"}>
+                              {activeTab === "exception" ? (
+                                <span
+                                  className={`secops-pill severity-${item.severity ?? "unknown"}`}
                                 >
-                                  {expandedId === item.id ? (
-                                    <ChevronDown size={13} aria-hidden="true" />
-                                  ) : (
-                                    <ChevronRight size={13} aria-hidden="true" />
-                                  )}
-                                  详情
-                                </button>
-                                {!item.is_processed && canProcess ? (
+                                  {severityLabel[item.severity ?? ""] ?? "未分级"}
+                                </span>
+                              ) : (
+                                safeRole(item)
+                              )}
+                            </td>
+                            <td data-label={activeTab === "exception" ? "状态" : "对象"}>
+                              {activeTab === "exception" ? (
+                                <span
+                                  className={`secops-pill ${item.is_processed ? "is-done" : "is-pending"}`}
+                                >
+                                  {item.is_processed ? "已处理" : "未处理"}
+                                </span>
+                              ) : (
+                                auditTargetTypeLabel(item.target_type)
+                              )}
+                            </td>
+                            {activeTab === "exception" && (
+                              <td data-label="操作">
+                                <div className="secops-row-actions">
                                   <button
-                                    className="btn-small"
-                                    disabled={Boolean(processingId) || loading}
-                                    onClick={() => void handleMarkProcessed(item)}
+                                    className="btn-small secops-detail-toggle"
+                                    onClick={() =>
+                                      setExpandedId(expandedId === item.id ? null : item.id)
+                                    }
+                                    aria-expanded={expandedId === item.id}
+                                    aria-label={expandedId === item.id ? "收起详情" : "展开详情"}
+                                    aria-controls={
+                                      expandedId === item.id ? `audit-detail-${item.id}` : undefined
+                                    }
                                   >
-                                    {processingId === item.id ? "保存中…" : "标记已处理"}
+                                    {expandedId === item.id ? (
+                                      <ChevronDown size={13} aria-hidden="true" />
+                                    ) : (
+                                      <ChevronRight size={13} aria-hidden="true" />
+                                    )}
+                                    详情
                                   </button>
-                                ) : (
-                                  <span className="secops-muted">
-                                    {item.is_processed ? "已完成" : "只读"}
-                                  </span>
-                                )}
-                              </div>
-                            </td>
-                          )}
-                        </tr>
-                        {activeTab === "exception" && expandedId === item.id && (
-                          <tr className="secops-detail-row">
-                            <td colSpan={6}>
-                              <div className="secops-detail-grid">
-                                {item.trace_id && (
-                                  <div className="secops-detail-item">
-                                    <span className="secops-detail-label">追踪 ID</span>
-                                    <code className="secops-detail-value">{item.trace_id}</code>
-                                  </div>
-                                )}
-                                {item.denied_reason && (
-                                  <div className="secops-detail-item">
-                                    <span className="secops-detail-label">拒绝原因</span>
-                                    <code className="secops-detail-value">
-                                      {item.denied_reason}
-                                    </code>
-                                  </div>
-                                )}
-                                {item.risk_level && (
-                                  <div className="secops-detail-item">
-                                    <span className="secops-detail-label">风险等级</span>
-                                    <span className="secops-detail-value">{item.risk_level}</span>
-                                  </div>
-                                )}
-                                {item.actor_user_id && (
-                                  <div className="secops-detail-item">
-                                    <span className="secops-detail-label">操作人 ID</span>
-                                    <code className="secops-detail-value">
-                                      {item.actor_user_id}
-                                    </code>
-                                  </div>
-                                )}
-                                {item.target_id && (
-                                  <div className="secops-detail-item">
-                                    <span className="secops-detail-label">目标 ID</span>
-                                    <code className="secops-detail-value">{item.target_id}</code>
-                                  </div>
-                                )}
-                                {item.processed_at && (
-                                  <div className="secops-detail-item">
-                                    <span className="secops-detail-label">处理时间</span>
-                                    <span className="secops-detail-value">
-                                      {formatBeijingTime(item.processed_at)}
+                                  {!item.is_processed && canProcess ? (
+                                    <button
+                                      className="btn-small"
+                                      disabled={Boolean(processingId) || loading}
+                                      onClick={() => void handleMarkProcessed(item)}
+                                    >
+                                      {processingId === item.id ? "保存中…" : "标记已处理"}
+                                    </button>
+                                  ) : (
+                                    <span className="secops-muted">
+                                      {item.is_processed ? "已完成" : "只读"}
                                     </span>
-                                  </div>
-                                )}
-                                {item.processed_by && (
-                                  <div className="secops-detail-item">
-                                    <span className="secops-detail-label">处理人 ID</span>
-                                    <code className="secops-detail-value">{item.processed_by}</code>
-                                  </div>
-                                )}
-                                {item.before_snapshot && (
-                                  <div className="secops-detail-item secops-detail-snapshot">
-                                    <span className="secops-detail-label">变更前</span>
-                                    <pre className="secops-detail-value">
-                                      {JSON.stringify(item.before_snapshot, null, 2)}
-                                    </pre>
-                                  </div>
-                                )}
-                                {item.after_snapshot && (
-                                  <div className="secops-detail-item secops-detail-snapshot">
-                                    <span className="secops-detail-label">变更后</span>
-                                    <pre className="secops-detail-value">
-                                      {JSON.stringify(item.after_snapshot, null, 2)}
-                                    </pre>
-                                  </div>
-                                )}
-                                {item.extra && (
-                                  <div className="secops-detail-item secops-detail-snapshot">
-                                    <span className="secops-detail-label">附加信息</span>
-                                    <pre className="secops-detail-value">
-                                      {JSON.stringify(item.extra, null, 2)}
-                                    </pre>
-                                  </div>
-                                )}
-                              </div>
-                            </td>
+                                  )}
+                                </div>
+                              </td>
+                            )}
                           </tr>
-                        )}
-                      </Fragment>
-                    ))}
-                    {!loading && !error && logs.length === 0 && (
-                      <tr>
-                        <td colSpan={activeTab === "exception" ? 6 : 5} className="secops-empty">
-                          {activeTab === "operation"
-                            ? "暂无操作记录"
-                            : activeTab === "exception"
-                              ? "暂无符合条件的异常记录"
-                              : "暂无登录记录"}
-                        </td>
-                      </tr>
-                    )}
-                    {loading && logs.length === 0 && (
-                      <tr>
-                        <td colSpan={activeTab === "exception" ? 6 : 5} className="secops-empty">
-                          正在加载审计记录…
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
+                          {activeTab === "exception" && expandedId === item.id && (
+                            <tr className="secops-detail-row">
+                              <td colSpan={6}>
+                                <div id={`audit-detail-${item.id}`} className="secops-detail-grid">
+                                  {(item.trace_id || stateHref(item, view)) && (
+                                    <div className="audit-detail-actions">
+                                      {item.trace_id && (
+                                        <AuditTraceButton traceId={item.trace_id} />
+                                      )}
+                                      {stateHref(item, view) && (
+                                        <Link
+                                          className="secops-state-link"
+                                          to={stateHref(item, view)!}
+                                        >
+                                          {item.target_type === "ingest_task"
+                                            ? "查看入库管理"
+                                            : "查看当前状态"}
+                                        </Link>
+                                      )}
+                                    </div>
+                                  )}
+                                  {item.trace_id && (
+                                    <div className="secops-detail-item">
+                                      <span className="secops-detail-label">追踪 ID</span>
+                                      <code className="secops-detail-value">{item.trace_id}</code>
+                                    </div>
+                                  )}
+                                  {item.denied_reason && (
+                                    <div className="secops-detail-item">
+                                      <span className="secops-detail-label">拒绝原因</span>
+                                      <code className="secops-detail-value">
+                                        {item.denied_reason}
+                                      </code>
+                                    </div>
+                                  )}
+                                  {item.risk_level && (
+                                    <div className="secops-detail-item">
+                                      <span className="secops-detail-label">风险等级</span>
+                                      <span className="secops-detail-value">{item.risk_level}</span>
+                                    </div>
+                                  )}
+                                  {item.actor_user_id && (
+                                    <div className="secops-detail-item">
+                                      <span className="secops-detail-label">操作人 ID</span>
+                                      <code className="secops-detail-value">
+                                        {item.actor_user_id}
+                                      </code>
+                                    </div>
+                                  )}
+                                  {item.target_id && (
+                                    <div className="secops-detail-item">
+                                      <span className="secops-detail-label">目标 ID</span>
+                                      <code className="secops-detail-value">{item.target_id}</code>
+                                    </div>
+                                  )}
+                                  {item.processed_at && (
+                                    <div className="secops-detail-item">
+                                      <span className="secops-detail-label">处理时间</span>
+                                      <span className="secops-detail-value">
+                                        {formatBeijingTime(item.processed_at)}
+                                      </span>
+                                    </div>
+                                  )}
+                                  {item.processed_by && (
+                                    <div className="secops-detail-item">
+                                      <span className="secops-detail-label">处理人 ID</span>
+                                      <code className="secops-detail-value">
+                                        {item.processed_by}
+                                      </code>
+                                    </div>
+                                  )}
+                                  {item.before_snapshot && (
+                                    <div className="secops-detail-item secops-detail-snapshot">
+                                      <span className="secops-detail-label">变更前</span>
+                                      <pre className="secops-detail-value">
+                                        {JSON.stringify(item.before_snapshot, null, 2)}
+                                      </pre>
+                                    </div>
+                                  )}
+                                  {item.after_snapshot && (
+                                    <div className="secops-detail-item secops-detail-snapshot">
+                                      <span className="secops-detail-label">变更后</span>
+                                      <pre className="secops-detail-value">
+                                        {JSON.stringify(item.after_snapshot, null, 2)}
+                                      </pre>
+                                    </div>
+                                  )}
+                                  {item.extra && (
+                                    <div className="secops-detail-item secops-detail-snapshot">
+                                      <span className="secops-detail-label">附加信息</span>
+                                      <pre className="secops-detail-value">
+                                        {JSON.stringify(item.extra, null, 2)}
+                                      </pre>
+                                    </div>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          )}
+                        </Fragment>
+                      ))}
+                      {!loading && !error && logs.length === 0 && (
+                        <tr>
+                          <td colSpan={activeTab === "exception" ? 6 : 5} className="secops-empty">
+                            {activeTab === "operation"
+                              ? "暂无操作记录"
+                              : activeTab === "exception"
+                                ? "暂无符合条件的异常记录"
+                                : "暂无登录记录"}
+                          </td>
+                        </tr>
+                      )}
+                      {loading && logs.length === 0 && (
+                        <tr>
+                          <td colSpan={activeTab === "exception" ? 6 : 5} className="secops-empty">
+                            正在加载审计记录…
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              )}
               {(total > PAGE_SIZE || page > 1) && (
                 <PagePagination
                   className="secops-pagination"

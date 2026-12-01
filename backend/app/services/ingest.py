@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 
 from fastapi import HTTPException
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.exc import TimeoutError as SQLAlchemyTimeoutError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -47,6 +47,7 @@ from app.schemas.enums import (
 )
 from app.schemas.ingest import (
     AdminIngestItem,
+    AdminIngestListResponse,
     IngestAiResultResponse,
     IngestConfirmRequest,
     IngestConfirmResponse,
@@ -69,6 +70,7 @@ from app.services import (
 from app.services.desensitization import DesensitizationEngine
 from app.services.generation_models import generation_model_ref
 from app.services.llm_client import LLMClient, NullLLMClient
+from app.services.log_archive import LogWindow, in_log_window
 from app.services.naming_advice import safe_naming_advice
 from app.services.storage import LocalFileStorage, StorageError
 from app.services.suggested_subject import suggested_subject
@@ -1426,34 +1428,45 @@ async def list_admin_ingest(
     caller: CallerContext,
     *,
     trace_id: str = "admin-ingest",
-) -> list[AdminIngestItem]:
+    failure_window: LogWindow | None = None,
+    offset: int = 0,
+    limit: int | None = None,
+) -> AdminIngestListResponse:
     """运营只读列表：admin 或治理角色可看运营元数据（无业务原文 / 内部引用）。"""
     if not (_is_admin(caller) or _is_governance(caller)):
         raise _denied(403, "ingest_admin_forbidden", "无权查看入库运营列表")
 
     from app.services import upload_sessions
 
-    await upload_sessions.expire_stale_tasks(
-        session,
-        caller,
-        trace_id=trace_id,
-        all_owners=True,
+    if failure_window != "archived":
+        await upload_sessions.expire_stale_tasks(
+            session, caller, trace_id=trace_id, all_owners=True
+        )
+
+    stmt = select(IngestTask)
+    if failure_window:
+        time_filter = in_log_window(IngestTask.updated_at, failure_window)
+        if failure_window == "archived":
+            stmt = stmt.where(IngestTask.status == IngestStatus.failed.value, time_filter)
+        else:
+            stmt = stmt.where(or_(IngestTask.status != IngestStatus.failed.value, time_filter))
+    total = None
+    if offset or limit is not None:
+        total = (
+            await session.execute(stmt.with_only_columns(func.count(IngestTask.id)))
+        ).scalar_one()
+    stmt = (
+        stmt.order_by(IngestTask.updated_at.desc(), IngestTask.id.desc())
+        .offset(offset)
+        .limit(limit)
     )
-
-    from sqlalchemy.orm import selectinload
-
-    tasks = list(
-        (
-            await session.execute(
-                select(IngestTask).options(
-                    # 列表不返回抽取全文：defer extracted_text 避免查询放大。
-                    selectinload(IngestTask.ai_result).defer(IngestTaskAiResult.extracted_text)
-                )
+    tasks = (
+        await session.scalars(
+            stmt.options(
+                selectinload(IngestTask.ai_result).defer(IngestTaskAiResult.extracted_text)
             )
         )
-        .scalars()
-        .all()
-    )
+    ).all()
     items: list[AdminIngestItem] = []
     for t in tasks:
         ai = t.ai_result
@@ -1482,6 +1495,7 @@ async def list_admin_ingest(
                 ),
                 result_asset_id=t.result_asset_id,
                 created_at=t.created_at,
+                updated_at=t.updated_at,
             )
         )
-    return items
+    return AdminIngestListResponse(items=items, total=total if total is not None else len(items))

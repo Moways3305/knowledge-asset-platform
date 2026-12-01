@@ -554,8 +554,9 @@
   .help-directory-toggle {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    width: 100%;
+    gap: 8px;
+    width: fit-content;
+    max-width: 100%;
     min-height: 44px;
     padding: 10px 0;
     border: 0;

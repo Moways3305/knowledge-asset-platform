@@ -989,9 +989,14 @@
   text-overflow: ellipsis;
   overflow: hidden;
 }
+.ai-workspace .aw-preview-toolbar .aw-plain-button {
+  min-height: var(--control-height-sm);
+  cursor: pointer;
+}
+
 .ai-workspace .aw-preview-toolbar .aw-icon {
-  width: 29px;
-  height: 29px;
+  width: var(--control-height-sm);
+  height: var(--control-height-sm);
 }
 .ai-workspace .aw-preview-tabs {
   display: flex;

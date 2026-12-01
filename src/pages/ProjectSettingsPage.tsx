@@ -48,6 +48,7 @@ export default function ProjectSettingsPage() {
     openAddMemberForm,
     members,
     memberBusy,
+    memberFeedback,
     changeMember,
     handleRemoveMember,
     addMemberQuery,
@@ -157,6 +158,14 @@ export default function ProjectSettingsPage() {
           }
           actions={
             <>
+              {canWrite && (
+                <Link
+                  className="product-button is-secondary is-small"
+                  to={`/review?project_id=${encodeURIComponent(projectId)}`}
+                >
+                  本项目审核队列
+                </Link>
+              )}
               <HistoryBackButton
                 className="product-button is-secondary"
                 fallback={`/project/${projectId}/knowledge`}
@@ -185,13 +194,13 @@ export default function ProjectSettingsPage() {
         {actionError && (
           <ActionFeedback
             state="error"
-            title="设置未保存"
+            title="操作未完成"
             description={actionError}
-            nextStep="检查输入后重试；当前编辑内容仍会保留。"
+            nextStep="核对提示后重试。"
           />
         )}
         {actionNote && (
-          <ActionFeedback state="success" title="设置已更新" description={actionNote} />
+          <ActionFeedback state="success" title="操作已完成" description={actionNote} />
         )}
         {!canWrite && (
           <ActionFeedback
@@ -208,7 +217,7 @@ export default function ProjectSettingsPage() {
             { id: "project-policy-heading", label: "命名与入库" },
             { id: "project-members-heading", label: "项目成员" },
             { id: "pending-review-heading", label: "待审核事项" },
-            { id: "project-danger-heading", label: "删除项目" },
+            ...(canDelete ? [{ id: "project-danger-heading", label: "危险操作" }] : []),
           ]}
         >
           <div className="ps74-layout">
@@ -487,6 +496,11 @@ export default function ProjectSettingsPage() {
                           >
                             <td data-label="成员" className="ps74-member-name">
                               {member.name}
+                              {memberFeedback?.id === member.member_id && (
+                                <small role={memberFeedback.error ? "alert" : "status"}>
+                                  {memberFeedback.text}
+                                </small>
+                              )}
                             </td>
                             <td data-label="项目内角色">
                               {editable ? (
@@ -642,7 +656,6 @@ export default function ProjectSettingsPage() {
                     <ClipboardCheck size={18} aria-hidden="true" />
                     待项目经理确认
                   </h2>
-                  <p>仅显示当前项目中可由当前身份处理的记录。</p>
                 </div>
                 {canWrite && !reviewsLoading && <span>{reviews.length}</span>}
               </div>
@@ -703,7 +716,7 @@ export default function ProjectSettingsPage() {
                                 onClick={() => void approveProjectReview(review)}
                               >
                                 <Check size={15} aria-hidden="true" />
-                                通过
+                                {review.status === "approval_failed" ? "重试" : "确认"}
                               </button>
                               <button
                                 className="product-button is-danger is-small"
@@ -711,7 +724,7 @@ export default function ProjectSettingsPage() {
                                 onClick={() => openRejectDialog(review)}
                               >
                                 <X size={15} aria-hidden="true" />
-                                驳回
+                                拒绝
                               </button>
                             </>
                           )}
@@ -821,14 +834,14 @@ export default function ProjectSettingsPage() {
           </ConfirmDialog>
           <ConfirmDialog
             open={Boolean(rejectTarget)}
-            title="驳回项目知识"
+            title="拒绝项目知识"
             description={
               rejectTarget?.asset_title
-                ? `请说明“${rejectTarget.asset_title}”未通过的具体原因。`
-                : "请说明该项目知识未通过的具体原因。"
+                ? `拒绝后本次审核将结束。请向提交人说明“${rejectTarget.asset_title}”未通过的原因。`
+                : "拒绝后本次审核将结束，请向提交人说明原因。"
             }
-            confirmText="确认驳回"
-            busyText="驳回中…"
+            confirmText="确认拒绝"
+            busyText="拒绝中…"
             busy={Boolean(rejectTarget && reviewBusy === rejectTarget.id)}
             danger
             error={rejectError}
@@ -841,7 +854,7 @@ export default function ProjectSettingsPage() {
             }}
           >
             <div className="ps74-reject-field">
-              <label htmlFor="project-review-reject-reason">驳回理由</label>
+              <label htmlFor="project-review-reject-reason">拒绝原因</label>
               <textarea
                 id="project-review-reject-reason"
                 aria-describedby="project-review-reject-hint"

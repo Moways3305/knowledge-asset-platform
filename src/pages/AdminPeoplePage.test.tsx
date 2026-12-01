@@ -92,7 +92,7 @@ async function renderDetail() {
       <AdminPeoplePage />
     </MemoryRouter>,
   );
-  fireEvent.click(await screen.findByRole("button", { name: "查看 / 治理" }));
+  fireEvent.click(await screen.findByRole("button", { name: "查看人员" }));
   await screen.findByText("用户详情 · 治理");
 }
 
@@ -140,7 +140,7 @@ describe("AdminPeoplePage governance controls", () => {
 
   it("retains personnel rows and open details during background refresh but clears on lost permission", async () => {
     await renderDetail();
-    const row = screen.getByRole("button", { name: "查看 / 治理" }).closest("tr");
+    const row = screen.getByRole("button", { name: "查看人员" }).closest("tr");
     let rejectRefresh!: (reason: Error) => void;
     vi.mocked(fetchPeople).mockImplementationOnce(
       () =>
@@ -148,7 +148,7 @@ describe("AdminPeoplePage governance controls", () => {
           rejectRefresh = reject;
         }),
     );
-    fireEvent.click(screen.getByRole("button", { name: "搜索 / 刷新" }));
+    fireEvent.click(screen.getByRole("button", { name: "刷新" }));
     await waitFor(() => expect(fetchPeople).toHaveBeenCalledTimes(2));
     expect(row?.isConnected).toBe(true);
     expect(screen.getByText("用户详情 · 治理")).toBeInTheDocument();
@@ -266,11 +266,11 @@ describe("AdminPeoplePage governance controls", () => {
     );
     await screen.findByText("人员名册");
     fireEvent.change(screen.getByLabelText("搜索姓名"), { target: { value: "测试" } });
-    fireEvent.click(screen.getByRole("button", { name: "搜索 / 刷新" }));
+    fireEvent.click(screen.getByRole("button", { name: "搜索" }));
     await waitFor(() =>
       expect(fetchPeople).toHaveBeenLastCalledWith(expect.objectContaining({ q: "测试" })),
     );
-    fireEvent.click(screen.getByRole("button", { name: "查看 / 治理" }));
+    fireEvent.click(screen.getByRole("button", { name: "查看人员" }));
     expect(await screen.findByRole("dialog", { name: "人员治理详情" })).toBeInTheDocument();
     expect(document.body.innerHTML).not.toContain("person@example.test");
   });
@@ -294,7 +294,7 @@ describe("AdminPeoplePage governance controls", () => {
         <AdminPeoplePage />
       </MemoryRouter>,
     );
-    const buttons = await screen.findAllByRole("button", { name: "查看 / 治理" });
+    const buttons = await screen.findAllByRole("button", { name: "查看人员" });
     fireEvent.click(buttons[0]);
     fireEvent.click(buttons[1]);
     await act(async () => resolveSecond(secondPerson));
@@ -334,7 +334,7 @@ describe("AdminPeoplePage governance controls", () => {
         <AdminPeoplePage />
       </MemoryRouter>,
     );
-    let buttons = await screen.findAllByRole("button", { name: "查看 / 治理" });
+    let buttons = await screen.findAllByRole("button", { name: "查看人员" });
     fireEvent.click(buttons[0]);
     await screen.findByRole("dialog", { name: "人员治理详情" });
     fireEvent.click(screen.getByRole("button", { name: "停用账号" }));
@@ -342,7 +342,7 @@ describe("AdminPeoplePage governance controls", () => {
       within(screen.getByRole("dialog", { name: /确认/ })).getByRole("button", { name: "取消" }),
     );
     fireEvent.click(screen.getByRole("button", { name: "关闭人员详情" }));
-    buttons = screen.getAllByRole("button", { name: "查看 / 治理" });
+    buttons = screen.getAllByRole("button", { name: "查看人员" });
     fireEvent.click(buttons[1]);
 
     await act(async () => resolveStatus(person));

@@ -1,9 +1,9 @@
 import { IngestTools } from "../../../components/operations/IngestTools";
+import { IngestFailureLog } from "./IngestFailureLog";
 import { formatBeijingTime } from "../../../utils/time";
 import { BarChart3, FileSearch, HeartPulse } from "lucide-react";
 import {
   healthLabels,
-  ingestFailureLabel,
   ingestStatusLabel,
   timeoutRecoveryStopLabel,
   trendPointLabel,
@@ -27,8 +27,6 @@ export function IngestRuntimeDiagnosis({ controller }: { controller: AdminIngest
     ingestItems,
     ingestCounts,
     failedIngestItems,
-    showAllIngestFailures,
-    setShowAllIngestFailures,
     timeoutRecovery,
     timeoutRecoveryError,
     inspectProcessingTimeouts,
@@ -192,39 +190,12 @@ export function IngestRuntimeDiagnosis({ controller }: { controller: AdminIngest
             {Object.entries(ingestStatusLabel).map(([status, label]) => (
               <span key={status}>
                 <strong>{ingestCounts.get(status) ?? 0}</strong>
-                {label}
+                {status === "failed" ? `${label}（近 7 天）` : label}
               </span>
             ))}
           </div>
         )}
-        {ingestState === "ready" && failedIngestItems.length > 0 && (
-          <div className="ao84-ingest-failures" aria-label="入库失败恢复建议">
-            {failedIngestItems.slice(0, showAllIngestFailures ? undefined : 10).map((item) => (
-              <div key={item.id}>
-                <span>
-                  失败入库项 · 创建于{" "}
-                  {item.created_at ? formatBeijingTime(item.created_at) : "未记录"}
-                </span>
-                <strong>{ingestFailureLabel(item.error_type)}</strong>
-                <span>{item.error_message ?? "文件内容无法完成处理"}</span>
-                <span>恢复建议：由创建人在上传队列中重试或移除失败项。</span>
-              </div>
-            ))}
-            {failedIngestItems.length > 10 && (
-              <button
-                className="btn-small"
-                onClick={() => setShowAllIngestFailures(!showAllIngestFailures)}
-              >
-                {showAllIngestFailures
-                  ? "收起失败项"
-                  : `查看已加载的全部 ${failedIngestItems.length} 项失败`}
-              </button>
-            )}
-            <p>
-              此处仅展示错误摘要和创建时间，不提供原文或文件名。请由创建人在上传队列中定位并处理。
-            </p>
-          </div>
-        )}
+        {ingestState === "ready" && <IngestFailureLog recent={failedIngestItems} />}
         <details className="ingest-disclosure">
           <summary>历史处理超时恢复</summary>
           <div className="ao84-subhead">

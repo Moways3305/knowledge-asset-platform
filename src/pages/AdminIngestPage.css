@@ -250,14 +250,14 @@
 }
 
 .ao84-action-buttons {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin-top: 10px;
 }
 
 .ao84-action-buttons button {
-  width: 100%;
+  width: fit-content;
   min-height: 34px;
 }
 
@@ -906,8 +906,7 @@
 
 @media (max-width: 640px) {
   .ao84-ingest-counts,
-  .ao84-action-options,
-  .ao84-action-buttons {
+  .ao84-action-options {
     grid-template-columns: 1fr;
   }
 
@@ -1028,6 +1027,15 @@
     gap: 6px;
   }
 }
+.ingest-failure-log {
+  margin-block: 12px;
+}
+
+.ingest-failure-log p {
+  color: var(--color-text-secondary);
+  font-size: 13px;
+}
+
 .ao84-ingest-failures {
   display: grid;
   gap: 8px;
@@ -1662,7 +1670,7 @@
   }
 
   .irc-task-list .btn-small {
-    width: 100%;
+    width: fit-content;
   }
 
   .irc-runtime-details > :not(summary) {

@@ -244,6 +244,7 @@ async def bulk_review_action(
 @router.get("/reviews", response_model=ReviewListResponse)
 async def list_reviews(
     queue: Literal["open", "completed"] | None = Query(default=None),
+    project_id: uuid.UUID | None = None,
     review_type: ReviewType | None = Query(default=None),
     status: ReviewTaskStatus | None = Query(default=None),
     page: int | None = Query(default=None, ge=1),
@@ -255,6 +256,7 @@ async def list_reviews(
         session,
         caller,
         queue=queue,
+        project_id=project_id,
         review_type=review_type.value if review_type else None,
         status=status.value if status else None,
         page=page or 1,

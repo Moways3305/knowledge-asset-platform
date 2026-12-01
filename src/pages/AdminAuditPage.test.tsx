@@ -76,8 +76,7 @@ describe("AdminAuditPage", () => {
         <AdminAuditPage />
       </MemoryRouter>,
     );
-    await screen.findByText("异常");
-    await waitFor(() => expect(fetchAudit).toHaveBeenCalled());
+    fireEvent.click(await screen.findByRole("button", { name: "展开详情" }));
     expect(screen.queryByRole("link", { name: "查看当前状态" })).not.toBeInTheDocument();
   });
   it("keeps the indexing job identity in an audit state link", async () => {
@@ -90,6 +89,12 @@ describe("AdminAuditPage", () => {
       <MemoryRouter>
         <AdminAuditPage />
       </MemoryRouter>,
+    );
+    expect(screen.queryByRole("link", { name: "查看当前状态" })).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "展开详情" }));
+    expect(screen.getByRole("button", { name: "收起详情" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
     );
     expect(await screen.findByRole("link", { name: "查看当前状态" })).toHaveAttribute(
       "href",
@@ -141,6 +146,68 @@ describe("AdminAuditPage", () => {
       "project.created",
     ])
       expect(html).not.toContain(secret);
+  });
+
+  it("opens older exceptions with the current filters and keeps other tabs independent", async () => {
+    vi.mocked(fetchAudit).mockImplementation(async (params = {}) =>
+      makeResponse(
+        params.recordWindow === "archived" ? [{ ...exceptionItem, actor_name: "归档操作人" }] : [],
+      ),
+    );
+    render(<AdminAuditPage />);
+    await screen.findByText("暂无符合条件的异常记录");
+    expect(screen.getByLabelText("异常记录范围")).toHaveValue("recent");
+    fireEvent.change(screen.getByLabelText("异常级别"), { target: { value: "critical" } });
+    fireEvent.change(screen.getByLabelText("异常记录范围"), { target: { value: "archived" } });
+    expect(await screen.findByText("归档操作人")).toBeInTheDocument();
+    expect(fetchAudit).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        recordWindow: "archived",
+        severity: "critical",
+        isProcessed: false,
+        page: 1,
+      }),
+    );
+    fireEvent.click(screen.getByRole("tab", { name: "操作" }));
+    await screen.findByText("暂无操作记录");
+    expect(screen.queryByLabelText("异常记录范围")).not.toBeInTheDocument();
+    expect(fetchAudit).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        logType: "operation",
+        recordWindow: undefined,
+      }),
+    );
+  });
+
+  it("opens all matching failures for one stage and returns to the same archive window", async () => {
+    vi.mocked(fetchAudit).mockImplementation(async (params = {}) => {
+      if (params.recordWindow !== "archived") return makeResponse([]);
+      if (params.failureStage === "extraction")
+        return makeResponse([{ ...exceptionItem, action: "ingest.failed" }], { total: 55 });
+      return makeResponse([], {
+        failure_groups: [{ stage: "extraction", count: 55, latest_at: base.created_at }],
+      });
+    });
+    render(
+      <MemoryRouter>
+        <AdminAuditPage />
+      </MemoryRouter>,
+    );
+    fireEvent.change(await screen.findByRole("combobox", { name: "异常记录范围" }), {
+      target: { value: "archived" },
+    });
+    await screen.findByText("内容提取 · 55 条异常");
+    fireEvent.click(screen.getByRole("button", { name: "查看记录" }));
+    await screen.findByText("入库失败");
+    expect(fetchAudit).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        failureStage: "extraction",
+        recordWindow: "archived",
+        isProcessed: false,
+      }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "返回异常汇总" }));
+    expect(await screen.findByText("内容提取 · 55 条异常")).toBeVisible();
   });
 
   it("filters anomalies server-side and marks an allowed event locally", async () => {

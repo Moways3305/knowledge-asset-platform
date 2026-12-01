@@ -275,6 +275,7 @@ describe("ProjectKnowledgePage reference workspace", () => {
         includeArchived: true,
       }),
     );
+    fireEvent.click(screen.getByText(/^筛选/, { selector: "summary" }));
     fireEvent.change(screen.getByRole("combobox", { name: "资产状态" }), {
       target: { value: "active" },
     });
@@ -353,13 +354,13 @@ describe("ProjectKnowledgePage reference workspace", () => {
     fireEvent.change(screen.getByPlaceholderText("按标题或标签搜索"), {
       target: { value: "访谈" },
     });
+    fireEvent.click(screen.getByText("筛选", { selector: "summary" }));
     fireEvent.change(screen.getByRole("combobox", { name: "资产状态" }), {
       target: { value: "active" },
     });
     fireEvent.change(screen.getByRole("combobox", { name: "保密级别" }), {
       target: { value: "L2" },
     });
-    fireEvent.click(screen.getByText("更多筛选"));
     fireEvent.change(screen.getByLabelText("更新开始"), { target: { value: "2026-01-01" } });
     fireEvent.change(screen.getByLabelText("更新结束"), { target: { value: "2026-07-15" } });
     fireEvent.change(screen.getByRole("combobox", { name: "排序字段" }), {

@@ -350,6 +350,9 @@ try {
     for (const viewport of viewports) {
       const context = await browser.newContext({ viewport, reducedMotion: "reduce" });
       let overviewCalls = 0;
+      await context.route("**/admin/ops/indexing/jobs?*", (route) =>
+        route.fulfill({ json: { items: [], total: 0 } }),
+      );
       await context.route("**/api/v1/**", async (route) => {
         const pathname = new URL(route.request().url()).pathname;
         if (pathname === "/api/v1/auth/me") {
@@ -384,6 +387,10 @@ try {
           });
           return;
         }
+        if (pathname === "/api/v1/admin/audit") {
+          await route.fulfill({ json: { items: [], total: 2 } });
+          return;
+        }
         if (pathname === "/api/v1/auth/workbuddy-token") {
           await route.fulfill({
             status: 200,
@@ -415,7 +422,10 @@ try {
       });
       page.on("pageerror", (error) => browserMessages.push(error.message));
       await page.goto(`${base}/?from=uiqa`, { waitUntil: "networkidle" });
-      await page.getByRole("heading", { name: "我的工作", exact: true }).waitFor();
+      const adminHome = scenario === "pure-admin";
+      await page
+        .getByRole("heading", { name: adminHome ? "运维工作台" : "我的工作", exact: true })
+        .waitFor();
 
       if (scenario === "error-retry") {
         const retry = page.getByRole("button", { name: "重新加载" }).first();
@@ -424,9 +434,15 @@ try {
         await page.getByRole("button", { name: /客户交付复盘审核/ }).waitFor();
       }
       // The page heading renders before the asynchronous overview projection.
-      // Wait for all task tabs so layout metrics never sample the loading shell
+      // Wait for the role-specific default tab so layout metrics never sample the loading shell
       // under contention on CI runners.
-      await page.locator(".workbench-tabs button").nth(2).waitFor();
+      const initialTab = adminHome ? "进行中" : "待处理";
+      if (adminHome) {
+        await page.getByRole("link", { name: /待处理异常.*2 条未处理/ }).waitFor();
+        await page.getByRole("link", { name: /作业记录.*暂无作业记录/ }).waitFor();
+      }
+      const defaultTab = page.getByRole("tab", { name: new RegExp(initialTab) });
+      await page.getByRole("tab", { name: new RegExp(initialTab), selected: true }).waitFor();
       if (scenario === "normal" && viewport.width === 1440) {
         await page.getByRole("button", { name: /客户交付复盘审核/ }).click();
         const drawer = page.getByRole("dialog", { name: "任务中心" });
@@ -439,15 +455,15 @@ try {
       }
       // Verify a tab is genuinely operable instead of relying on a
       // font-dependent minimum width from getBoundingClientRect().
-      await page.getByRole("tab", { name: /进行中/ }).click();
+      await page.getByRole("tab", { name: /已完成/ }).click();
       await page
         .locator('.workbench-tabs [role="tab"][aria-selected="true"]')
-        .filter({ hasText: "进行中" })
+        .filter({ hasText: "已完成" })
         .waitFor();
-      await page.getByRole("tab", { name: /待处理/ }).click();
+      await defaultTab.click();
       await page
         .locator('.workbench-tabs [role="tab"][aria-selected="true"]')
-        .filter({ hasText: "待处理" })
+        .filter({ hasText: initialTab })
         .waitFor();
       const metrics = await page.evaluate(
         ({ scenarioName, viewportWidth }) => {
@@ -479,10 +495,11 @@ try {
               Boolean(
                 stage &&
                 primary &&
-                recent &&
+                aside &&
                 stage.height > 0 &&
                 primary.height > 0 &&
-                recent.height > 0,
+                aside.height > 0 &&
+                (scenarioName === "pure-admin" || (recent && recent.height > 0)),
               ),
             unifiedContextSurface: Boolean(
               projects &&
@@ -497,7 +514,7 @@ try {
               (document.querySelector(".workbench-task-list")?.getBoundingClientRect().top ??
                 innerHeight + 1) < innerHeight,
             tabsUsable:
-              tabButtons.length === 3 &&
+              tabButtons.length === (scenarioName === "pure-admin" ? 2 : 3) &&
               tabButtons.every(
                 (item) =>
                   item instanceof HTMLButtonElement &&
@@ -519,13 +536,7 @@ try {
             mobileOrder:
               viewportWidth > 1100 ||
               (scenarioName === "pure-admin"
-                ? Boolean(
-                    primary &&
-                    projects &&
-                    recent &&
-                    primary.top < projects.top &&
-                    (viewportWidth <= 860 ? recent.top < projects.top : projects.top < recent.top),
-                  )
+                ? Boolean(primary && projects && primary.top < projects.top && !recent)
                 : Boolean(
                     primary &&
                     projects &&
@@ -566,8 +577,10 @@ try {
                 document.body.innerText.includes("业务标题已隐藏")),
             adminRecentClosed:
               scenarioName !== "pure-admin" ||
-              (document.querySelectorAll('.workbench-recent-list a[href^="/knowledge"]').length ===
-                0 &&
+              (!recent &&
+                !workbuddy &&
+                !tabButtons.some((tab) => tab.textContent.includes("待处理")) &&
+                document.querySelector('.workbench-project-list a[href="/admin/ingest"]') !== null &&
                 document.querySelector(".detail-drawer-footer a") === null),
             technicalErrorVisible: document.body.innerText.includes("internal-secret"),
           };

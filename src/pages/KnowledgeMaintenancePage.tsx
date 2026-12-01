@@ -14,11 +14,15 @@ import "./KnowledgeMaintenancePage.css";
 
 export default function KnowledgeMaintenancePage() {
   const [params, setParams] = useSearchParams();
-  const page = Math.max(1, Number(params.get("page")) || 1);
-  const kind = params.get("kind") ?? "";
-  const scope = params.get("scope") ?? "";
+  const requestedPage = Number(params.get("page"));
+  const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
+  const rawKind = params.get("kind") ?? "";
+  const rawScope = params.get("scope") ?? "";
+  const kind = ["verify", "corrections", "agent", "review"].includes(rawKind) ? rawKind : "";
+  const scope = ["personal", "project", "company"].includes(rawScope) ? rawScope : "";
   const updateFilter = (name: string, value: string) => {
     const next = new URLSearchParams(params);
+    if (name !== "page") next.delete("page");
     if (value) next.set(name, value);
     else next.delete(name);
     setParams(next, { replace: true });
@@ -41,17 +45,25 @@ export default function KnowledgeMaintenancePage() {
     review: "按计划复核或更新",
     agent: "查看巡检问题",
   };
-  const items =
-    data?.items.filter(
-      (item) => (!kind || taskKind(item) === kind) && (!scope || item.scope === scope),
-    ) ?? [];
+  const items = data?.items ?? [];
   useEffect(() => {
     let current = true;
     setData(null);
     setError("");
-    void fetchMaintenance(page)
+    void fetchMaintenance(page, kind, scope)
       .then((result) => {
-        if (current) setData(result);
+        if (!current) return;
+        const last = Math.max(1, Math.ceil(result.total / result.page_size));
+        if (page > last) {
+          setParams(
+            (previous) => {
+              const next = new URLSearchParams(previous);
+              next.set("page", String(last));
+              return next;
+            },
+            { replace: true },
+          );
+        } else setData(result);
       })
       .catch((e: unknown) => {
         if (current) setError(e instanceof ApiError ? e.message : "维护待办加载失败，请重试。");
@@ -59,7 +71,7 @@ export default function KnowledgeMaintenancePage() {
     return () => {
       current = false;
     };
-  }, [page, retry]);
+  }, [page, kind, scope, retry, setParams]);
   return (
     <KnowledgeModuleFrame>
       <ProductPage className="knowledge-maintenance-page">
@@ -69,6 +81,26 @@ export default function KnowledgeMaintenancePage() {
           description="汇总到期复核、资料反馈和智能体发现的待处理问题。"
         />
         <ListWorkspace className="maintenance-workspace" label="维护待办">
+          <FilterBar ariaLabel="维护待办筛选" actions={data && <span>共 {data.total} 项待办</span>}>
+            <FormField label="待办类型">
+              <select value={kind} onChange={(event) => updateFilter("kind", event.target.value)}>
+                <option value="">全部类型</option>
+                {Object.entries(labels).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </FormField>
+            <FormField label="资料范围">
+              <select value={scope} onChange={(event) => updateFilter("scope", event.target.value)}>
+                <option value="">全部范围</option>
+                <option value="personal">个人</option>
+                <option value="project">项目</option>
+                <option value="company">公司</option>
+              </select>
+            </FormField>
+          </FilterBar>
           {error && (
             <p role="alert">
               {error}{" "}
@@ -80,32 +112,6 @@ export default function KnowledgeMaintenancePage() {
           {!data && !error && <p role="status">正在加载维护待办…</p>}
           {data && (
             <>
-              <FilterBar ariaLabel="维护待办本页筛选" actions={<span>共 {data.total} 项待办</span>}>
-                <FormField label="本页待办类型">
-                  <select
-                    value={kind}
-                    onChange={(event) => updateFilter("kind", event.target.value)}
-                  >
-                    <option value="">全部类型</option>
-                    {Object.entries(labels).map(([value, label]) => (
-                      <option key={value} value={value}>
-                        {label}
-                      </option>
-                    ))}
-                  </select>
-                </FormField>
-                <FormField label="本页范围">
-                  <select
-                    value={scope}
-                    onChange={(event) => updateFilter("scope", event.target.value)}
-                  >
-                    <option value="">全部范围</option>
-                    <option value="personal">个人</option>
-                    <option value="project">项目</option>
-                    <option value="company">公司</option>
-                  </select>
-                </FormField>
-              </FilterBar>
               <p className="list-workspace-note">到期不会自动归档，旧版需人工确认处理。</p>
               <DataTable
                 ariaLabel="知识维护待办"
@@ -152,8 +158,8 @@ export default function KnowledgeMaintenancePage() {
                   },
                 ]}
                 emptyText={
-                  data.items.length
-                    ? "本页没有符合筛选的待办，可调整条件或查看其他页。"
+                  kind || scope
+                    ? "没有符合筛选条件的待办。"
                     : "暂无待办。到期复核、收到反馈或巡检发现问题时会出现在这里。"
                 }
               />
