@@ -15,7 +15,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import denied as _denied  # noqa: F401
@@ -38,6 +38,7 @@ from app.schemas.enums import (
     MemberStatus,
 )
 from app.schemas.permission import CallerContext
+from app.services.log_archive import LogWindow, in_log_window
 
 # 公司角色快照的治理优先级（多角色时取治理代表角色；全集另存 extra.actor_company_roles）。
 _COMPANY_ROLE_PRIORITY = [
@@ -442,6 +443,7 @@ async def query_audit(
     trace_id: str | None = None,
     date_from: datetime | None = None,
     date_to: datetime | None = None,
+    record_window: LogWindow | None = None,
     page: int = 1,
     page_size: int = 50,
     sort_order: str = "desc",
@@ -468,15 +470,19 @@ async def query_audit(
         stmt = stmt.where(AuditEvent.created_at >= date_from)
     if date_to:
         stmt = stmt.where(AuditEvent.created_at <= date_to)
+    if record_window:
+        stmt = stmt.where(in_log_window(AuditEvent.created_at, record_window))
 
-    all_rows = list((await session.execute(stmt)).scalars().all())
-    # 排序（按时间），再分页（数据量小，内存分页即可）。
-    all_rows.sort(key=lambda e: e.created_at, reverse=(sort_order != "asc"))
-    total = len(all_rows)
+    total = (await session.execute(stmt.with_only_columns(func.count(AuditEvent.id)))).scalar_one()
     page = max(page, 1)
     page_size = max(min(page_size, 200), 1)
     start = (page - 1) * page_size
-    rows = all_rows[start : start + page_size]
+    order = (
+        (AuditEvent.created_at.asc(), AuditEvent.id.asc())
+        if sort_order == "asc"
+        else (AuditEvent.created_at.desc(), AuditEvent.id.desc())
+    )
+    rows = list(await session.scalars(stmt.order_by(*order).offset(start).limit(page_size)))
 
     names = await _resolve_names(session, rows)
     return AuditListResponse(

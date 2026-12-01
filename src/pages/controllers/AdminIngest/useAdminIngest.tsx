@@ -53,7 +53,6 @@ export function useAdminIngest() {
   const [jobDateFilter, setJobDateFilter] = useState("");
   const [jobPage, setJobPage] = useState(1);
   const [jobFiltersOpen, setJobFiltersOpen] = useState(false);
-  const [showAllIngestFailures, setShowAllIngestFailures] = useState(false);
   const [health, setHealth] = useState<IndexingHealthDTO | null>(null);
   const [healthState, setHealthState] = useState<LoadState>("loading");
   const [llmUsage, setLLMUsage] = useState<LLMUsageAggregateItemDTO[]>([]);
@@ -113,7 +112,7 @@ export function useAdminIngest() {
     const requestId = ++ingestRequestRef.current;
     setIngestState((current) => (current === "ready" ? current : "loading"));
     try {
-      const items = (await fetchAdminIngest()).items;
+      const items = (await fetchAdminIngest({ failureWindow: "recent" })).items;
       if (ingestRequestRef.current !== requestId) return null;
       setIngestItems(items);
       setIngestState("ready");
@@ -719,8 +718,6 @@ export function useAdminIngest() {
     ingestItems,
     ingestCounts,
     failedIngestItems,
-    showAllIngestFailures,
-    setShowAllIngestFailures,
     timeoutRecovery,
     timeoutRecoveryError,
     inspectProcessingTimeouts,

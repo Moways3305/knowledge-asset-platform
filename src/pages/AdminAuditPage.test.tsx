@@ -143,6 +143,37 @@ describe("AdminAuditPage", () => {
       expect(html).not.toContain(secret);
   });
 
+  it("opens older exceptions with the current filters and keeps other tabs independent", async () => {
+    vi.mocked(fetchAudit).mockImplementation(async (params = {}) =>
+      makeResponse(
+        params.recordWindow === "archived" ? [{ ...exceptionItem, actor_name: "归档操作人" }] : [],
+      ),
+    );
+    render(<AdminAuditPage />);
+    await screen.findByText("暂无符合条件的异常记录");
+    expect(screen.getByLabelText("异常记录范围")).toHaveValue("recent");
+    fireEvent.change(screen.getByLabelText("异常级别"), { target: { value: "critical" } });
+    fireEvent.change(screen.getByLabelText("异常记录范围"), { target: { value: "archived" } });
+    expect(await screen.findByText("归档操作人")).toBeInTheDocument();
+    expect(fetchAudit).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        recordWindow: "archived",
+        severity: "critical",
+        isProcessed: false,
+        page: 1,
+      }),
+    );
+    fireEvent.click(screen.getByRole("tab", { name: "操作" }));
+    await screen.findByText("暂无操作记录");
+    expect(screen.queryByLabelText("异常记录范围")).not.toBeInTheDocument();
+    expect(fetchAudit).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        logType: "operation",
+        recordWindow: undefined,
+      }),
+    );
+  });
+
   it("filters anomalies server-side and marks an allowed event locally", async () => {
     render(<AdminAuditPage />);
     fireEvent.click(await screen.findByRole("tab", { name: "异常" }));

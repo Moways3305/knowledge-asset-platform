@@ -565,6 +565,11 @@
               }
             ],
             "title": "Target Scope"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
           }
         },
         "required": [
@@ -581,7 +586,8 @@
           "error_type",
           "error_message",
           "result_asset_id",
-          "created_at"
+          "created_at",
+          "updated_at"
         ],
         "title": "AdminIngestItem",
         "type": "object"
@@ -24446,6 +24452,28 @@
             }
           },
           {
+            "description": "按事件发生时间筛选。recent 为近 7 天，archived 为更早的记录。",
+            "in": "query",
+            "name": "record_window",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "recent",
+                    "archived"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "按事件发生时间筛选。recent 为近 7 天，archived 为更早的记录。",
+              "title": "Record Window"
+            }
+          },
+          {
             "in": "query",
             "name": "page",
             "required": false,
@@ -25555,6 +25583,57 @@
       "get": {
         "operationId": "list_admin_ingest_api_v1_admin_ingest_get",
         "parameters": [
+          {
+            "description": "recent 包含全部非失败任务及近 7 天更新的失败任务。archived 仅包含超过 7 天的失败任务。",
+            "in": "query",
+            "name": "failure_window",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "recent",
+                    "archived"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "recent 包含全部非失败任务及近 7 天更新的失败任务。archived 仅包含超过 7 天的失败任务。",
+              "title": "Failure Window"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 200,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
+            }
+          },
           {
             "in": "header",
             "name": "X-Dev-User-Id",

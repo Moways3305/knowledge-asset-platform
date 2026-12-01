@@ -48,7 +48,7 @@
 | `PUT /api/v1/admin/generation/models/{model_ref}` | 已有替代流程 | 见说明 | 模型配置使用 model-connections（含 usages/current）、model-options 接口；后端 model_connections 服务复用 generation_models。保留兼容 API，不重复创建一套配置页。 |
 | `DELETE /api/v1/admin/generation/models/{model_ref}` | 已有替代流程 | 见说明 | 模型配置使用 model-connections（含 usages/current）、model-options 接口；后端 model_connections 服务复用 generation_models。保留兼容 API，不重复创建一套配置页。 |
 | `POST /api/v1/admin/generation/models/{model_ref}/test` | 已有替代流程 | 见说明 | 模型配置使用 model-connections（含 usages/current）、model-options 接口；后端 model_connections 服务复用 generation_models。保留兼容 API，不重复创建一套配置页。 |
-| `GET /api/v1/admin/ingest` | 静态调用已接入 | `src/api/ingest.ts#fetchAdminIngest` → `src/pages/controllers/AdminIngest/useAdminIngest.tsx` | 已找到请求封装及直接引用；实际按钮、权限和响应行为由页面测试验证。 |
+| `GET /api/v1/admin/ingest` | 静态调用已接入 | `src/api/ingest.ts#fetchAdminIngest` → `src/pages/controllers/AdminIngest/IngestFailureLog.tsx`、`src/pages/controllers/AdminIngest/useAdminIngest.tsx` | 已找到请求封装及直接引用；实际按钮、权限和响应行为由页面测试验证。 |
 | `GET /api/v1/admin/model-connections` | 静态调用已接入 | `src/api/modelConnections.ts#fetchModelConnections` → `src/components/UnifiedModelConnectionsSection.tsx`、`src/pages/controllers/AdminWeKnoraModels/useAdminWeKnoraModels.tsx` | 已找到请求封装及直接引用；实际按钮、权限和响应行为由页面测试验证。 |
 | `POST /api/v1/admin/model-connections` | 静态调用已接入 | `src/api/modelConnections.ts#createModelConnection` → `src/components/UnifiedModelConnectionsSection.tsx` | 已找到请求封装及直接引用；实际按钮、权限和响应行为由页面测试验证。 |
 | `PUT /api/v1/admin/model-connections/items/{model_ref}` | 静态调用已接入 | `src/api/modelConnections.ts#updateModelConnection` → `src/components/UnifiedModelConnectionsSection.tsx` | 已找到请求封装及直接引用；实际按钮、权限和响应行为由页面测试验证。 |

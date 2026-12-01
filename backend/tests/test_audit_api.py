@@ -15,10 +15,12 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
 from app.main import app
+from app.models.audit import AuditEvent
 from app.seed.dev_seed import (
     KA_COMPANY_L5,
     KA_PERSONAL,
@@ -152,6 +154,48 @@ async def _trace_actions(client, trace, viewer=USER_BOSS):
     resp = await client.get(f"{AUDIT}/trace/{trace}", headers=_hdr(viewer))
     assert resp.status_code == 200
     return resp.json()["items"]
+
+
+async def test_exception_archive_boundary_and_processing(client, db_session, monkeypatch):
+    now = datetime(2026, 12, 1, 12, tzinfo=timezone.utc)
+    monkeypatch.setattr("app.services.log_archive.utc_now", lambda: now)
+    cutoff = now - timedelta(days=7)
+    events = [
+        AuditEvent(
+            log_type="exception",
+            action="ingest.failed",
+            severity="warning",
+            created_at=when,
+            trace_id="archive-test",
+        )
+        for when in [now, cutoff, cutoff - timedelta(microseconds=1)]
+    ]
+    db_session.add_all(events)
+    await db_session.commit()
+    ids = [str(event.id) for event in events]
+    headers = _hdr(USER_ADMIN_ONLY)
+    filters = {"log_type": "exception", "trace_id": "archive-test", "severity": "warning"}
+
+    async def query(**kwargs):
+        result = await client.get(AUDIT, headers=headers, params={**filters, **kwargs})
+        assert result.status_code == 200
+        return result.json()
+
+    recent = await query(record_window="recent", page_size=1, page=2)
+    assert recent["total"] == 2
+    assert [item["id"] for item in recent["items"]] == [ids[1]]
+    archived = await query(record_window="archived", is_processed="false")
+    assert archived["total"] == 1
+    assert archived["items"][0]["id"] == ids[2]
+    assert not archived["items"][0]["is_processed"]
+    assert (await query())["total"] == 3
+    traced = await _trace_actions(client, "archive-test", USER_ADMIN_ONLY)
+    assert {item["id"] for item in traced} == set(ids)
+    assert (
+        await client.post(f"{AUDIT}/{ids[2]}/mark-processed", headers=headers)
+    ).status_code == 200
+    assert (await query(record_window="archived", is_processed="false"))["total"] == 0
+    assert (await query(record_window="archived", is_processed="true"))["items"][0]["id"] == ids[2]
 
 
 async def _do_ingest_confirm(client, trace):

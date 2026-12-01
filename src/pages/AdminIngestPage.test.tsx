@@ -259,6 +259,41 @@ describe("AdminIngestPage operations reference", () => {
     });
   });
 
+  it("opens paginated archived failures from an empty recent list", async () => {
+    const user = userEvent.setup();
+    const fixture = (await vi.mocked(fetchAdminIngest)()).items[0];
+    let secondPageMessage = "第二页归档摘要";
+    vi.mocked(fetchAdminIngest).mockImplementation(async (params = {}) =>
+      params.failureWindow === "archived"
+        ? {
+            items: [
+              {
+                ...fixture,
+                status: "failed",
+                error_message: params.offset ? secondPageMessage : "第一页归档摘要",
+              },
+            ],
+            total: 21,
+          }
+        : { items: [], total: 0 },
+    );
+    renderPage();
+    await openRuntimeDetails(user);
+    expect(await screen.findByText("近 7 天没有失败入库项。")).toBeInTheDocument();
+    expect(fetchAdminIngest).toHaveBeenCalledWith({ failureWindow: "recent" });
+    await user.selectOptions(screen.getByLabelText("失败记录范围"), "archived");
+    expect(await screen.findByText("第一页归档摘要")).toBeInTheDocument();
+    expect(screen.getByLabelText("入库运行概览")).toHaveTextContent("共 0 项");
+    await user.click(within(screen.getByLabelText("失败入库归档分页")).getByLabelText("下一页"));
+    expect(await screen.findByText("第二页归档摘要")).toBeInTheDocument();
+    secondPageMessage = "刷新后的第二页";
+    await user.click(screen.getByRole("button", { name: "刷新" }));
+    expect(await screen.findByText(secondPageMessage)).toBeInTheDocument();
+    expect(screen.queryByText(fixture.source_file_name)).not.toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText("失败记录范围"), "recent");
+    expect(screen.queryByText(secondPageMessage)).not.toBeInTheDocument();
+  });
+
   it("includes cancelled and all other ingest states in the overview counts", async () => {
     const fixture = await vi.mocked(fetchAdminIngest)();
     const statuses = [

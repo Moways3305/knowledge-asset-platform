@@ -7,6 +7,8 @@ import { ApiError } from "../api/http";
 import { Link } from "react-router-dom";
 import { PageHeader, PageToolbar, ProductPage } from "../components/ProductLayout";
 import PagePagination from "../components/PagePagination";
+import { LogWindowSelect } from "../components/operations/LogWindowSelect";
+import type { LogWindow } from "../types/ops";
 import type { AuditEventDTO } from "../types/audit";
 import { auditActionLabel, auditLoginSummary, auditTargetTypeLabel } from "../utils/auditDisplay";
 import { formatBeijingTime } from "../utils/time";
@@ -57,6 +59,7 @@ export default function AdminAuditPage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [filterSeverity, setFilterSeverity] = useState("");
+  const [recordWindow, setRecordWindow] = useState<LogWindow>("recent");
   const [filterProcessed, setFilterProcessed] = useState("unprocessed");
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -69,14 +72,24 @@ export default function AdminAuditPage() {
       const request = ++listRequest.current;
       setLoading(true);
       setError(null);
-      const scope = JSON.stringify([tab, pageNum, filterSeverity, filterProcessed]);
+      const exceptionWindow = tab === "exception" ? recordWindow : undefined;
+      const scope = JSON.stringify([
+        tab,
+        pageNum,
+        filterSeverity,
+        filterProcessed,
+        exceptionWindow,
+      ]);
       if (loadedScope.current !== scope) {
         setItems([]);
+        setTotal(0);
+        setPage(pageNum);
         setExpandedId(null);
       }
       try {
         const response = await fetchAudit({
           logType: tab,
+          recordWindow: exceptionWindow,
           severity: tab === "exception" ? filterSeverity || undefined : undefined,
           isProcessed:
             tab === "exception" && filterProcessed ? filterProcessed === "processed" : undefined,
@@ -109,7 +122,7 @@ export default function AdminAuditPage() {
         if (request === listRequest.current) setLoading(false);
       }
     },
-    [filterProcessed, filterSeverity],
+    [filterProcessed, filterSeverity, recordWindow],
   );
 
   useEffect(() => {
@@ -196,6 +209,12 @@ export default function AdminAuditPage() {
                       {activeTab === "exception" && (
                         <div className="secops-filters">
                           <SlidersHorizontal size={14} aria-hidden="true" />
+                          <LogWindowSelect
+                            label="异常记录范围"
+                            value={recordWindow}
+                            onChange={setRecordWindow}
+                            disabled={Boolean(processingId)}
+                          />
                           <label>
                             级别
                             <select

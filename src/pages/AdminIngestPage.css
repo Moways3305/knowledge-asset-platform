@@ -1028,6 +1028,15 @@
     gap: 6px;
   }
 }
+.ingest-failure-log {
+  margin-block: 12px;
+}
+
+.ingest-failure-log p {
+  color: var(--color-text-secondary);
+  font-size: 13px;
+}
+
 .ao84-ingest-failures {
   display: grid;
   gap: 8px;

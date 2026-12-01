@@ -10,6 +10,7 @@ import type {
   IndexingReparseRequestDTO,
   IndexingRetryRequestDTO,
   LLMUsageAggregateResponseDTO,
+  LogWindow,
   OpsIndexingDTO,
   ProcessingTimeoutRecoveryDTO,
 } from "../types/ops";
@@ -253,6 +254,7 @@ export async function migrateWeknoraKb(
 export async function fetchAudit(
   params: {
     logType?: string;
+    recordWindow?: LogWindow;
     action?: string;
     severity?: string;
     isProcessed?: boolean;
@@ -263,6 +265,7 @@ export async function fetchAudit(
 ): Promise<AuditListResponseDTO> {
   const qs = new URLSearchParams();
   if (params.logType) qs.set("log_type", params.logType);
+  if (params.recordWindow) qs.set("record_window", params.recordWindow);
   if (params.action) qs.set("action", params.action);
   if (params.severity) qs.set("severity", params.severity);
   if (params.isProcessed !== undefined) qs.set("is_processed", String(params.isProcessed));
