@@ -159,13 +159,13 @@ describe("ReviewPage governance workspace", () => {
     renderPage();
     await screen.findByText(pending.asset_title!);
     expect(screen.queryByRole("button", { name: "一键全选确认" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /批量通过/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /批量确认/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("checkbox", { name: "全选当前页可审核项" }));
-    expect(screen.getByRole("button", { name: "批量通过（1）" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "批量确认（1）" })).toBeInTheDocument();
     expect(approveReview).not.toHaveBeenCalled();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "清除选择" }));
-    expect(screen.queryByRole("button", { name: /批量通过/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /批量确认/ })).not.toBeInTheDocument();
   });
 
   it("uses one selection bar for reviewable and evidence-pending items", async () => {
@@ -185,7 +185,7 @@ describe("ReviewPage governance workspace", () => {
     );
     fireEvent.click(screen.getByRole("checkbox", { name: "选择审核项 待补证资料" }));
     expect(screen.getAllByRole("region", { name: "批量操作" })).toHaveLength(1);
-    expect(screen.getByRole("button", { name: "批量通过（1）" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "批量确认（1）" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "批量补充证据（1）" })).toBeInTheDocument();
     expect(screen.getByText("已选择全部符合当前筛选条件的 2 项")).toBeInTheDocument();
     expect(approveReview).not.toHaveBeenCalled();

@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   detectIndexSubmissionInterruptions,
   fetchIndexingJobs,
+  fetchIndexingJobPage,
   fetchIndexingHealth,
   fetchLLMUsage,
   fetchOpsIndexing,
@@ -21,6 +22,7 @@ import AdminIngestPage from "./AdminIngestPage";
 vi.mock("../api/admin", () => ({
   detectIndexSubmissionInterruptions: vi.fn(),
   fetchIndexingJobs: vi.fn(),
+  fetchIndexingJobPage: vi.fn(),
   fetchIndexingHealth: vi.fn(),
   fetchLLMUsage: vi.fn(),
   fetchOpsIndexing: vi.fn(),
@@ -183,6 +185,7 @@ describe("AdminIngestPage operations reference", () => {
     });
     vi.mocked(fetchOpsIndexing).mockResolvedValue(ops);
     vi.mocked(fetchIndexingJobs).mockResolvedValue({ items: [], total: 0 });
+    vi.mocked(fetchIndexingJobPage).mockResolvedValue({ items: [completedJob], total: 1 });
     vi.mocked(fetchIndexingHealth).mockResolvedValue(health);
     vi.mocked(fetchLLMUsage).mockResolvedValue({
       days: 14,
@@ -257,6 +260,41 @@ describe("AdminIngestPage operations reference", () => {
       success_count: 1,
       failed_count: 0,
     });
+  });
+
+  it("opens paginated archived failures from an empty recent list", async () => {
+    const user = userEvent.setup();
+    const fixture = (await vi.mocked(fetchAdminIngest)()).items[0];
+    let secondPageMessage = "第二页归档摘要";
+    vi.mocked(fetchAdminIngest).mockImplementation(async (params = {}) =>
+      params.failureWindow === "archived"
+        ? {
+            items: [
+              {
+                ...fixture,
+                status: "failed",
+                error_message: params.offset ? secondPageMessage : "第一页归档摘要",
+              },
+            ],
+            total: 21,
+          }
+        : { items: [], total: 0 },
+    );
+    renderPage();
+    await openRuntimeDetails(user);
+    expect(await screen.findByText("近 7 天没有失败入库项。")).toBeInTheDocument();
+    expect(fetchAdminIngest).toHaveBeenCalledWith({ failureWindow: "recent" });
+    await user.selectOptions(screen.getByLabelText("失败记录范围"), "archived");
+    expect(await screen.findByText("第一页归档摘要")).toBeInTheDocument();
+    expect(screen.getByLabelText("入库运行概览")).toHaveTextContent("共 0 项");
+    await user.click(within(screen.getByLabelText("失败入库归档分页")).getByLabelText("下一页"));
+    expect(await screen.findByText("第二页归档摘要")).toBeInTheDocument();
+    secondPageMessage = "刷新后的第二页";
+    await user.click(screen.getByRole("button", { name: "刷新" }));
+    expect(await screen.findByText(secondPageMessage)).toBeInTheDocument();
+    expect(screen.queryByText(fixture.source_file_name)).not.toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText("失败记录范围"), "recent");
+    expect(screen.queryByText(secondPageMessage)).not.toBeInTheDocument();
   });
 
   it("includes cancelled and all other ingest states in the overview counts", async () => {
@@ -788,6 +826,7 @@ describe("AdminIngestPage operations reference", () => {
       pending_count: 2,
       failed_count: 0,
     };
+    vi.mocked(fetchIndexingJobPage).mockResolvedValue({ items: [submitted], total: 1 });
     vi.mocked(triggerIndexingRetry).mockResolvedValue(submitted);
     vi.mocked(fetchIndexingJobs)
       .mockResolvedValueOnce({ items: [], total: 0 })
@@ -840,6 +879,9 @@ describe("AdminIngestPage operations reference", () => {
 
   it("polls one running job to its terminal state, refreshes summaries, and then stops", async () => {
     const runningJob = { ...completedJob, status: "running" };
+    vi.mocked(fetchIndexingJobPage)
+      .mockResolvedValueOnce({ items: [runningJob], total: 1 })
+      .mockResolvedValue({ items: [completedJob], total: 1 });
     vi.mocked(triggerIndexingRetry).mockResolvedValue(runningJob);
     vi.mocked(fetchIndexingJobs)
       .mockResolvedValueOnce({ items: [], total: 0 })
@@ -1033,15 +1075,21 @@ describe("AdminIngestPage operations reference", () => {
     expect(triggerIndexingReparse).not.toHaveBeenCalled();
   });
 
-  it("filters and pages only loaded jobs and keeps context after closing details", async () => {
-    vi.mocked(fetchIndexingJobs).mockResolvedValue({
-      items: Array.from({ length: 15 }, (_, index) => ({
-        ...completedJob,
-        job_id: `job-${index}`,
-        operation_type: index < 12 ? "retry_index" : "reparse",
-        requested_at: index < 12 ? "2026-07-17T02:30:00Z" : "2026-07-16T02:30:00Z",
-      })),
-      total: 15,
+  it("queries paginated history beyond the live job list and keeps context after closing details", async () => {
+    const jobs = Array.from({ length: 35 }, (_, index) => ({
+      ...completedJob,
+      job_id: `job-${index}`,
+      operation_type: index < 32 ? "retry_index" : "reparse",
+      requested_at: index < 32 ? "2026-07-17T02:30:00Z" : "2026-07-16T02:30:00Z",
+    }));
+    vi.mocked(fetchIndexingJobPage).mockImplementation(async (page, operation, status, date) => {
+      const matches = jobs.filter(
+        (job) =>
+          (operation === "all" || job.operation_type === operation) &&
+          (status === "all" || job.status === status) &&
+          (!date || job.requested_at.startsWith(date)),
+      );
+      return { items: matches.slice((page - 1) * 10, page * 10), total: matches.length };
     });
     const user = userEvent.setup();
     renderPage();
@@ -1051,15 +1099,17 @@ describe("AdminIngestPage operations reference", () => {
       expect(within(table).getAllByRole("button", { name: "查看详情" })).toHaveLength(10),
     );
     await user.click(screen.getByRole("button", { name: "下一页" }));
-    expect(within(table).getAllByRole("button", { name: "查看详情" })).toHaveLength(5);
+    await waitFor(() => expect(fetchIndexingJobPage).toHaveBeenCalledWith(2, "all", "all", ""));
     await user.click(within(table).getAllByRole("button", { name: "查看详情" })[0]);
     expect(screen.getByRole("dialog")).toHaveTextContent("发起时间");
     await user.click(screen.getByRole("button", { name: "返回作业列表" }));
-    expect(screen.getByText("匹配 15 条 · 第 2 / 2 页")).toBeInTheDocument();
+    expect(screen.getByText("匹配 35 条 · 第 2 / 4 页")).toBeInTheDocument();
     await user.selectOptions(screen.getByRole("combobox", { name: "操作类型" }), "reparse");
     expect(within(table).getAllByRole("button", { name: "查看详情" })).toHaveLength(3);
     fireEvent.change(screen.getByLabelText("发起日期"), { target: { value: "2026-07-17" } });
-    expect(within(table).getByText("当前筛选下没有作业，请调整筛选条件。")).toBeInTheDocument();
+    expect(
+      await within(table).findByText("当前筛选下没有作业，请调整筛选条件。"),
+    ).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "清除筛选" }));
     expect(within(table).getAllByRole("button", { name: "查看详情" })).toHaveLength(10);
   });

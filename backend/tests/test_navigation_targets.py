@@ -171,3 +171,100 @@ async def test_decided_request_deep_link_keeps_live_requester_and_approver_bound
             f"/api/v1/original-access/requests/{uuid.uuid4()}", headers=headers(USER_CONSULTANT)
         )
     ).status_code == 404
+
+
+async def test_job_history_filters_before_paging_and_uses_beijing_day(client, db_session):
+    from datetime import datetime, timedelta, timezone
+
+    boundary = datetime(2026, 1, 1, 16, tzinfo=timezone.utc)
+    for i in range(25):
+        db_session.add(
+            IndexingOperationJob(
+                operation_type="retry_index",
+                status="completed",
+                requested_at=boundary + timedelta(days=i + 1),
+            )
+        )
+    for offset in [-1, 0, 1]:
+        db_session.add(
+            IndexingOperationJob(
+                operation_type="reparse",
+                status="failed",
+                requested_at=boundary + timedelta(seconds=offset),
+            )
+        )
+    await db_session.commit()
+    params = {
+        "requested_date": "2026-01-02",
+        "operation_type": "reparse",
+        "status": "failed",
+        "page_size": 1,
+    }
+    ids = []
+    for page in [1, 2]:
+        result = await client.get(
+            "/admin/ops/indexing/jobs",
+            params={**params, "page": page},
+            headers=headers(USER_ADMIN_ONLY),
+        )
+        assert result.status_code == 200, result.text
+        assert result.json()["total"] == 2
+        ids.append(result.json()["items"][0]["job_id"])
+    assert ids[0] != ids[1]
+
+
+async def test_ingest_failure_groups_count_all_pages_and_keep_authorized_detail(client, db_session):
+    from app.db.utils import utc_now
+    from app.models.audit import AuditEvent
+
+    for _ in range(55):
+        db_session.add(
+            AuditEvent(
+                log_type="exception",
+                action="ingest.failed",
+                trace_id=str(uuid.uuid4()),
+                severity="warning",
+                created_at=utc_now(),
+                extra={"failure_stage": "extraction", "source_file_name": "private-name"},
+            )
+        )
+    await db_session.commit()
+    params = {
+        "log_type": "exception",
+        "record_window": "recent",
+        "is_processed": False,
+        "page_size": 1,
+    }
+    result = await client.get(
+        "/api/v1/admin/audit",
+        params={**params, "group_ingest": True},
+        headers=headers(USER_ADMIN_ONLY),
+    )
+    assert result.status_code == 200, result.text
+    group = next(item for item in result.json()["failure_groups"] if item["stage"] == "extraction")
+    assert group["count"] == 55
+    detail = await client.get(
+        "/api/v1/admin/audit",
+        params={**params, "failure_stage": "extraction", "page": 55},
+        headers=headers(USER_ADMIN_ONLY),
+    )
+    assert detail.json()["total"] == 55 and len(detail.json()["items"]) == 1
+    assert "private-name" not in detail.text and "private-name" not in result.text
+    denied = await client.get(
+        "/api/v1/admin/audit",
+        params={**params, "group_ingest": True},
+        headers=headers(USER_CONSULTANT),
+    )
+    assert denied.status_code == 403
+
+
+async def test_recent_visits_resolve_only_visible_assets(client):
+    from app.seed.dev_seed import KA_COMPANY_L2, KA_PERSONAL, USER_DIRECTOR
+
+    response = await client.get(
+        "/api/v1/knowledge/recent-visits",
+        params={"asset_id": [str(KA_COMPANY_L2), str(KA_PERSONAL)]},
+        headers=headers(USER_DIRECTOR),
+    )
+    assert response.status_code == 200, response.text
+    assert [row["id"] for row in response.json()["items"]] == [str(KA_COMPANY_L2)]

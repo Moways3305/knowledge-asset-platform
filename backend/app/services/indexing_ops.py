@@ -10,11 +10,12 @@ from __future__ import annotations
 import base64
 import hashlib
 import uuid
+from datetime import date, datetime, time, timedelta, timezone
 from typing import NoReturn
 
 from cryptography.fernet import Fernet, InvalidToken
 from fastapi import HTTPException
-from sqlalchemy import and_, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -594,24 +595,43 @@ async def create_kb_migrate_job(
 
 
 async def list_jobs(
-    session: AsyncSession, caller: CallerContext, *, job_id: uuid.UUID | None = None
+    session: AsyncSession,
+    caller: CallerContext,
+    *,
+    job_id: uuid.UUID | None = None,
+    page: int = 1,
+    page_size: int = _RECENT_JOBS_LIMIT,
+    operation_type: str | None = None,
+    status: str | None = None,
+    requested_date: date | None = None,
 ) -> IndexingJobListResponse:
-    """最近 N 个索引运维作业（安全摘要；无标题 / 原文 / WeKnora id / 存储 ref）。"""
+    """按条件分页返回索引运维作业的安全摘要。"""
     _require_ops_viewer(caller)
     statement = select(IndexingOperationJob)
     if job_id is not None:
         statement = statement.where(IndexingOperationJob.id == job_id)
-    jobs = list(
-        (
-            await session.execute(
-                statement.order_by(IndexingOperationJob.requested_at.desc()).limit(
-                    _RECENT_JOBS_LIMIT
-                )
-            )
+    if operation_type:
+        statement = statement.where(IndexingOperationJob.operation_type == operation_type)
+    if status:
+        statement = statement.where(IndexingOperationJob.status == status)
+    if requested_date:
+        start = datetime.combine(requested_date, time.min, timezone(timedelta(hours=8))).astimezone(
+            timezone.utc
         )
-        .scalars()
-        .all()
-    )
+        statement = statement.where(
+            IndexingOperationJob.requested_at >= start,
+            IndexingOperationJob.requested_at < start + timedelta(days=1),
+        )
+    total = await session.scalar(select(func.count()).select_from(statement.subquery()))
+    jobs = (
+        await session.scalars(
+            statement.order_by(
+                IndexingOperationJob.requested_at.desc(), IndexingOperationJob.id.desc()
+            )
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+        )
+    ).all()
     ids = {j.requested_by_user_id for j in jobs if j.requested_by_user_id}
     names: dict[uuid.UUID, str] = {}
     if ids:
@@ -623,7 +643,7 @@ async def list_jobs(
         _job_summary(j, names.get(j.requested_by_user_id) if j.requested_by_user_id else None)
         for j in jobs
     ]
-    return IndexingJobListResponse(items=items, total=len(items))
+    return IndexingJobListResponse(items=items, total=total or 0)
 
 
 async def _requester_name(session: AsyncSession, user_id: uuid.UUID | None) -> str | None:

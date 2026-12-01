@@ -463,11 +463,6 @@ export default function AdminReleaseNotesPage() {
                   ? "完成版本化部署后，待审核草稿会自动出现在这里；也可提前编写。"
                   : "草稿发布后，会保留在这里供你查阅。"}
               </p>
-              {state === "draft" && (
-                <button className="btn-primary" onClick={() => setEditor({ note: null })}>
-                  新建日志
-                </button>
-              )}
             </div>
           ) : (
             <div className="release-admin-list">

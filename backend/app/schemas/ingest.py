@@ -412,6 +412,7 @@ class AdminIngestItem(BaseModel):
     error_message: str | None
     result_asset_id: uuid.UUID | None
     created_at: datetime | None
+    updated_at: datetime
 
 
 class AdminIngestListResponse(BaseModel):

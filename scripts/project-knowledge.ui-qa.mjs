@@ -470,7 +470,12 @@ try {
         await page.getByRole("button", { name: "重试" }).click();
         await page.getByText("客户经营诊断与交付复盘框架").waitFor();
       } else if (scenario === "switch-late") {
-        await page.getByLabel("切换项目").selectOption(projectB);
+        const projectSwitcher = page.getByLabel("切换项目");
+        await projectSwitcher.waitFor({ state: "attached" });
+        if (!(await projectSwitcher.isVisible())) {
+          await page.getByRole("button", { name: "项目操作" }).click();
+        }
+        await projectSwitcher.selectOption(projectB);
         await page.getByText("年度辅导项目知识").waitFor();
         switchedToB = page.url().endsWith(`/project/${projectB}/knowledge`);
         releaseLateList();
@@ -540,19 +545,21 @@ try {
 
         if (scenario === "filters-pagination") {
           await page.getByPlaceholder("按标题或标签搜索").fill("交付");
+          const filters = page.locator(".pk-more-filters > summary");
+          await filters.click();
           await page.getByLabel("资产状态").selectOption("active");
           await page.getByLabel("保密级别").selectOption("L2");
-          await page.getByText("更多筛选").click();
           await page.getByLabel("更新开始").fill("2026-01-01");
           await page.getByLabel("更新结束").fill("2026-07-16");
           await page.getByLabel("排序字段").selectOption("title");
           await page.getByLabel("排序方向").selectOption("asc");
-          await page.getByText("更多筛选").click();
+          await filters.click();
           await page.getByRole("button", { name: "搜索" }).click();
           await page.waitForFunction(() => document.body.innerText.includes("共 42 条"));
           await page.getByRole("button", { name: "下一页" }).click();
           await page.waitForFunction(() => document.body.innerText.includes("显示 21-40 条"));
           pageRequestCorrect = capturedPageQuery?.page === "2";
+          await filters.click();
           await page.getByLabel("资产状态").selectOption("needs_update");
           await page.waitForFunction(() => document.body.innerText.includes("显示 1-20 条"));
           resetToFirstPage = true;
@@ -648,7 +655,7 @@ try {
           );
           const bodyText = document.body.innerText;
           const clippedControls = [...document.querySelectorAll("button, select, input")].filter(
-            (element) => element.scrollWidth > element.clientWidth + 2,
+            (element) => element.checkVisibility() && element.scrollWidth > element.clientWidth + 2,
           ).length;
           return {
             scenario: scenarioName,

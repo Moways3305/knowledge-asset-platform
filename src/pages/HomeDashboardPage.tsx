@@ -1,3 +1,4 @@
+import AdminWorkbenchLinks from "../components/AdminWorkbenchLinks";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ArrowRight, Clock3, FolderKanban, Plus, RefreshCw } from "lucide-react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
@@ -155,7 +156,8 @@ export default function HomeDashboardPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { capabilities, authMe } = useAuth();
   const { overview, state, refresh } = useWorkbench();
-  const [activeTab, setActiveTab] = useState<WorkTab>("my_tasks");
+  const adminHome = capabilities.isAdmin && !capabilities.isBusinessUser;
+  const [activeTab, setActiveTab] = useState<WorkTab>(adminHome ? "running_jobs" : "my_tasks");
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerGroup, setDrawerGroup] = useState<TaskCenterGroup>("my_tasks");
   const [drawerTaskRef, setDrawerTaskRef] = useState<string | null>(null);
@@ -260,16 +262,18 @@ export default function HomeDashboardPage() {
   return (
     <ProductPage className="task-first-workbench">
       <PageHeader
-        title="我的工作"
+        title={adminHome ? "运维工作台" : "我的工作"}
         description={
           <span aria-live="polite">
             {state === "loading"
               ? "正在同步需要你处理的事项"
               : state === "error"
                 ? "工作状态需要重新加载"
-                : needsActionCount > 0
-                  ? `${needsActionCount} 项需要你处理`
-                  : "当前没有需要你处理的事项"}
+                : adminHome
+                  ? "查看入库异常与索引作业"
+                  : needsActionCount > 0
+                    ? `${needsActionCount} 项需要你处理`
+                    : "当前没有需要你处理的事项"}
           </span>
         }
         actions={
@@ -291,11 +295,11 @@ export default function HomeDashboardPage() {
         <section className="workbench-primary" aria-labelledby="workbench-list-title">
           <div className="workbench-section-heading">
             <div>
-              <h2 id="workbench-list-title">我的待办</h2>
+              <h2 id="workbench-list-title">{adminHome ? "运维事项" : "我的待办"}</h2>
             </div>
           </div>
           <div className="workbench-tabs" role="tablist" aria-label="我的工作分组">
-            {WORK_TABS.map((tab) => (
+            {WORK_TABS.filter((tab) => !adminHome || tab.key !== "my_tasks").map((tab) => (
               <button
                 key={tab.key}
                 type="button"
@@ -372,96 +376,102 @@ export default function HomeDashboardPage() {
         </section>
 
         <aside className="workbench-context" aria-label="工作上下文">
-          <section className="workbench-projects" aria-labelledby="workbench-projects-title">
-            <div className="workbench-context-heading">
-              <div>
-                <FolderKanban size={17} aria-hidden="true" />
-                <h2 id="workbench-projects-title">我的项目</h2>
-              </div>
-              {capabilities.isGovernance && (
-                <div className="workbench-create-wrap">
-                  <button type="button" onClick={() => setCreateOpen(true)}>
-                    <Plus size={14} aria-hidden="true" />
-                    新建项目
-                  </button>
+          {adminHome ? (
+            state !== "loading" && <AdminWorkbenchLinks operations={overview?.operations} />
+          ) : (
+            <section className="workbench-projects" aria-labelledby="workbench-projects-title">
+              <div className="workbench-context-heading">
+                <div>
+                  <FolderKanban size={17} aria-hidden="true" />
+                  <h2 id="workbench-projects-title">可查看的项目</h2>
                 </div>
+                {capabilities.isGovernance && (
+                  <div className="workbench-create-wrap">
+                    <button type="button" onClick={() => setCreateOpen(true)}>
+                      <Plus size={14} aria-hidden="true" />
+                      新建项目
+                    </button>
+                  </div>
+                )}
+              </div>
+              {projectsStatus === "available" && overview!.projects.items.length > 0 ? (
+                <div className="workbench-project-list">
+                  {overview!.projects.items.map((project) => (
+                    <Link
+                      key={project.project_id}
+                      className={
+                        project.access_mode === "member" ? "material-project" : "material-summary"
+                      }
+                      to={
+                        project.access_mode === "member"
+                          ? `/project/${encodeURIComponent(project.project_id)}`
+                          : `/knowledge?scope=project&project_id=${encodeURIComponent(project.project_id)}`
+                      }
+                    >
+                      <span>
+                        <strong>{project.name}</strong>
+                        <small>{project.access_label}</small>
+                      </span>
+                      <ArrowRight size={15} aria-hidden="true" />
+                    </Link>
+                  ))}
+                </div>
+              ) : (
+                <SectionState
+                  status={projectsStatus === "available" ? "empty" : projectsStatus}
+                  kind="projects"
+                  onRetry={handleRefresh}
+                  emptyAction={
+                    !capabilities.isGovernance && authMe?.projects[0] ? (
+                      <Link to={`/project/${encodeURIComponent(authMe.projects[0].projectId)}`}>
+                        进入项目空间
+                      </Link>
+                    ) : undefined
+                  }
+                />
               )}
+            </section>
+          )}
+          {capabilities.isBusinessUser && <WorkbuddyStatusPanel />}
+        </aside>
+
+        {!adminHome && (
+          <section className="workbench-recent" aria-labelledby="workbench-recent-title">
+            <div className="workbench-section-heading">
+              <div>
+                <h2 id="workbench-recent-title">最近动态</h2>
+              </div>
             </div>
-            {projectsStatus === "available" && overview!.projects.items.length > 0 ? (
-              <div className="workbench-project-list">
-                {overview!.projects.items.map((project) => (
+            {visibleRecentStatus === "available" && overview!.recent_activity.items.length > 0 ? (
+              <div className="workbench-recent-list">
+                {overview!.recent_activity.items.slice(0, 3).map((item) => (
                   <Link
-                    key={project.project_id}
-                    className={
-                      project.access_mode === "member" ? "material-project" : "material-summary"
-                    }
-                    to={
-                      project.access_mode === "member"
-                        ? `/project/${encodeURIComponent(project.project_id)}`
-                        : `/knowledge?scope=project&project_id=${encodeURIComponent(project.project_id)}`
-                    }
+                    key={item.asset_id}
+                    className={recentMaterialClass(item.asset_type, item.access_mode)}
+                    to={`/knowledge/${encodeURIComponent(item.asset_id)}`}
+                    state={{ backTo: "/", backLabel: "返回工作台", source: "task" }}
                   >
                     <span>
-                      <strong>{project.name}</strong>
-                      <small>{project.access_label}</small>
+                      <strong>{canShowRecentTitles ? item.title : "业务标题已隐藏"}</strong>
+                      <small>{recentScopeLabel(item.scope, item.project_name)}</small>
                     </span>
+                    <time>
+                      <Clock3 size={13} aria-hidden="true" />
+                      {formatBeijingTime(item.updated_at)}
+                    </time>
                     <ArrowRight size={15} aria-hidden="true" />
                   </Link>
                 ))}
               </div>
             ) : (
               <SectionState
-                status={projectsStatus === "available" ? "empty" : projectsStatus}
-                kind="projects"
+                status={visibleRecentStatus === "available" ? "empty" : visibleRecentStatus}
+                kind="recent"
                 onRetry={handleRefresh}
-                emptyAction={
-                  !capabilities.isGovernance && authMe?.projects[0] ? (
-                    <Link to={`/project/${encodeURIComponent(authMe.projects[0].projectId)}`}>
-                      进入项目空间
-                    </Link>
-                  ) : undefined
-                }
               />
             )}
           </section>
-          {capabilities.isBusinessUser && <WorkbuddyStatusPanel />}
-        </aside>
-
-        <section className="workbench-recent" aria-labelledby="workbench-recent-title">
-          <div className="workbench-section-heading">
-            <div>
-              <h2 id="workbench-recent-title">最近动态</h2>
-            </div>
-          </div>
-          {visibleRecentStatus === "available" && overview!.recent_activity.items.length > 0 ? (
-            <div className="workbench-recent-list">
-              {overview!.recent_activity.items.slice(0, 3).map((item) => (
-                <Link
-                  key={item.asset_id}
-                  className={recentMaterialClass(item.asset_type, item.access_mode)}
-                  to={`/knowledge/${encodeURIComponent(item.asset_id)}`}
-                  state={{ backTo: "/", backLabel: "返回工作台", source: "task" }}
-                >
-                  <span>
-                    <strong>{canShowRecentTitles ? item.title : "业务标题已隐藏"}</strong>
-                    <small>{recentScopeLabel(item.scope, item.project_name)}</small>
-                  </span>
-                  <time>
-                    <Clock3 size={13} aria-hidden="true" />
-                    {formatBeijingTime(item.updated_at)}
-                  </time>
-                  <ArrowRight size={15} aria-hidden="true" />
-                </Link>
-              ))}
-            </div>
-          ) : (
-            <SectionState
-              status={visibleRecentStatus === "available" ? "empty" : visibleRecentStatus}
-              kind="recent"
-              onRetry={handleRefresh}
-            />
-          )}
-        </section>
+        )}
       </div>
 
       <CreateProjectModal

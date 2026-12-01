@@ -371,7 +371,7 @@
   margin: 0 0 12px;
 }
 .workspace-shell .kbl-page .kbl-library-nav > button {
-  min-height: 38px;
+  min-height: var(--control-height);
   padding: 8px 10px;
   border: 0;
   border-radius: 5px;
@@ -692,18 +692,21 @@
     gap: 12px;
   }
   .workspace-shell .kdetail-primary-action .action-group-primary {
-    flex: 1;
+    flex: 0 1 auto;
   }
   .workspace-shell .kdetail-primary-action .action-group-primary > :is(button, a) {
     min-height: 44px;
-    width: 100%;
+    width: fit-content;
     justify-content: center;
   }
   .project-answer-layout > .project-answer-sources {
     display: none;
   }
   .mobile-evidence-trigger {
-    display: flex;
+    display: inline-flex;
+    width: fit-content;
+    max-width: 100%;
+    justify-self: start;
     align-items: center;
     gap: 8px;
     padding: 14px 16px;
@@ -734,11 +737,11 @@
     gap: 12px;
   }
   .approval-detail-drawer .detail-drawer-footer .gw-actions button {
-    flex: 1;
+    flex: 0 1 auto;
     min-height: 44px;
   }
   .alert-rule-editor-actions > button {
-    flex: 1;
+    flex: 0 1 auto;
     min-height: 44px;
   }
 }
@@ -766,6 +769,11 @@
     order: 2;
   }
   .workspace-shell .kbl-navigation > .kbl-mobile-directory-toggle {
+    width: fit-content;
+    max-width: 100%;
+    align-self: flex-start;
+    justify-self: start;
+    gap: 8px;
     order: 3;
     margin-bottom: 12px;
   }
@@ -974,7 +982,7 @@
     width: 100%;
   }
   .workspace-shell .ao84-actions .ao84-action-buttons button {
-    flex: 1;
+    flex: 0 1 auto;
   }
   .workspace-shell .people-page .pp-toolbar-filters > .up-edit-input {
     width: 100%;

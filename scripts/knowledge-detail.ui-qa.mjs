@@ -292,6 +292,13 @@ for (const scenario of scenarios.filter(name => !process.env.UI_QA_CASE || name 
     if (scenario !== "denied") {
       const properties = page.locator(".kdetail-property-toggle");
       if (await properties.isVisible()) await properties.click();
+      const diagnostics = page.locator("details").filter({
+        has: page.locator("summary", { hasText: "检索与处理状态" }),
+      });
+      const markdown = diagnostics.getByText("Markdown 已生成", { exact: true });
+      assert.equal(await markdown.isVisible(), false, "处理状态默认收起");
+      await diagnostics.locator("summary").click();
+      await markdown.waitFor({ state: "visible" });
       await page.getByRole("tab", { name: "维护与发布", exact: true }).click();
     }
     if (scenario === "preview-failure") {

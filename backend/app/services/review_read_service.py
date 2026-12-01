@@ -63,6 +63,7 @@ async def list_reviews_page(
     caller: CallerContext,
     *,
     queue: str | None = None,
+    project_id: uuid.UUID | None = None,
     review_type: str | None = None,
     status: str | None = None,
     page: int = 1,
@@ -86,6 +87,8 @@ async def list_reviews_page(
     if _is_governance(caller):
         visibility.append(ReviewTask.review_type == ReviewType.project_to_company.value)
     stmt = stmt.where(or_(*visibility))
+    if project_id is not None:
+        stmt = stmt.where(ReviewTask.target_project_id == project_id)
     if queue == "open":
         stmt = stmt.where(ReviewTask.status.in_(list(_NON_TERMINAL)))
     elif queue == "completed":

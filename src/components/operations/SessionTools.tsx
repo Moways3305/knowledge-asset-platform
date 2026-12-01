@@ -11,8 +11,14 @@ import type { WecomReconcileResponseDTO } from "../../types/wecomIdentity";
 import { formatBeijingTime } from "../../utils/time";
 import { OperationPanel, ReadResult, useOperation } from "./OperationPanel";
 
-function AccountTool({ mode }: { mode: "sessions" | "identity" }) {
-  const [userId, setUserId] = useState("");
+function AccountTool({
+  mode,
+  initialUser = "",
+}: {
+  mode: "sessions" | "identity";
+  initialUser?: string;
+}) {
+  const [userId, setUserId] = useState(initialUser);
   const [lookupId, setLookupId] = useState("");
   return (
     <ReadResult
@@ -231,14 +237,14 @@ function IdentityDetails({ userId }: { userId: string }) {
   );
 }
 
-export function SessionTools() {
+export function SessionTools({ userId }: { userId?: string } = {}) {
   return (
     <div className="operation-actions">
       <OperationPanel label="会话管理">
-        <AccountTool mode="sessions" />
+        <AccountTool mode="sessions" initialUser={userId} />
       </OperationPanel>
       <OperationPanel label="企微身份核对">
-        <AccountTool mode="identity" />
+        <AccountTool mode="identity" initialUser={userId} />
       </OperationPanel>
     </div>
   );

@@ -234,7 +234,7 @@
     width: 100%;
   }
   .ingest-workspace .ao84-action-buttons button {
-    flex: 1;
+    flex: 0 1 auto;
   }
   .ingest-workspace .ao84-refresh-actions {
     flex-wrap: wrap;

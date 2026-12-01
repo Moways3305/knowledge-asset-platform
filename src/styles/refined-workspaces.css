@@ -322,8 +322,8 @@
   border-color: #dbe6ff;
 }
 .refined-shell .gw-action.is-primary {
-  background: var(--workspace-blue);
-  border-color: var(--workspace-blue);
+  background: var(--control-primary-fill);
+  border-color: var(--control-primary-fill);
 }
 .refined-shell .gw-box-switch button.is-active {
   color: var(--workspace-blue);
@@ -611,10 +611,10 @@
     padding-top: 14px;
   }
   .refined-shell .kdetail-primary-action .action-group-primary {
-    flex: 1;
+    flex: 0 1 auto;
   }
   .refined-shell .kdetail-primary-action .btn-primary {
-    width: 100%;
+    width: fit-content;
     min-height: 44px;
   }
   .refined-shell section.kdetail-panel {

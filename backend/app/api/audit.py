@@ -24,6 +24,7 @@ from app.schemas.audit import (
 )
 from app.schemas.permission import CallerContext
 from app.services import audit as audit_service
+from app.services.log_archive import LogWindow
 
 router = APIRouter(prefix="/api/v1", tags=["audit"])
 
@@ -39,6 +40,11 @@ async def query_audit(
     trace_id: str | None = Query(default=None),
     date_from: datetime | None = Query(default=None),
     date_to: datetime | None = Query(default=None),
+    group_ingest: bool = False,
+    failure_stage: str | None = Query(None, max_length=32),
+    record_window: LogWindow | None = Query(
+        default=None, description="按事件发生时间筛选。recent 为近 7 天，archived 为更早的记录。"
+    ),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=50, ge=1, le=200),
     sort_order: str = Query(default="desc"),
@@ -57,6 +63,9 @@ async def query_audit(
         trace_id=trace_id,
         date_from=date_from,
         date_to=date_to,
+        record_window=record_window,
+        group_ingest=group_ingest,
+        failure_stage=failure_stage,
         page=page,
         page_size=page_size,
         sort_order=sort_order,

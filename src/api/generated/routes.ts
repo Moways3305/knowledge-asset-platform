@@ -81,6 +81,7 @@ export interface ApiRoutes {
     | `/api/v1/knowledge/directories`
     | `/api/v1/knowledge/ops-insights`
     | `/api/v1/knowledge/projects`
+    | `/api/v1/knowledge/recent-visits`
     | `/api/v1/knowledge/${string}`
     | `/api/v1/knowledge/${string}/lifecycle/events`
     | `/api/v1/knowledge/${string}/trust`

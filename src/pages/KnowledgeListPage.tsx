@@ -1,3 +1,6 @@
+import { useEffect, useState } from "react";
+import { fetchVisitedTitles } from "../api/knowledge";
+import { visitKey, visitedIds } from "../utils/recentKnowledge";
 import {
   BriefcaseBusiness,
   Building2,
@@ -40,6 +43,49 @@ import {
   confidentialityLabels,
 } from "./controllers/KnowledgeList/model";
 import { useKnowledgeList } from "./controllers/KnowledgeList/useKnowledgeList";
+
+function RecentVisits({ historyKey }: { historyKey: string }) {
+  const [visits, setVisits] = useState<{ id: string; title: string }[]>([]);
+  useEffect(() => {
+    let current = true;
+    let sequence = 0;
+    const refresh = () => {
+      const request = ++sequence;
+      const ids = visitedIds(historyKey);
+      if (ids.length)
+        void fetchVisitedTitles(ids).then(
+          (items) => {
+            if (current && request === sequence) setVisits(items);
+          },
+          () => {
+            if (current && request === sequence) setVisits([]);
+          },
+        );
+      else setVisits([]);
+    };
+    refresh();
+    window.addEventListener("focus", refresh);
+    return () => {
+      current = false;
+      window.removeEventListener("focus", refresh);
+    };
+  }, [historyKey]);
+  return visits.length ? (
+    <section className="kbl-recent-visits" aria-label="最近访问">
+      <h3>最近访问</h3>
+      {visits.map((item) => (
+        <Link
+          key={item.id}
+          to={`/knowledge/${item.id}`}
+          state={{ backTo: "/knowledge", backLabel: "返回知识资产库", source: "global-search" }}
+        >
+          <FileText size={16} aria-hidden="true" />
+          {item.title}
+        </Link>
+      ))}
+    </section>
+  ) : null;
+}
 
 export default function KnowledgeListPage() {
   const {
@@ -126,6 +172,7 @@ export default function KnowledgeListPage() {
     requestError,
   } = useKnowledgeList();
 
+  const historyKey = visitKey(authMe);
   return (
     <ProductPage className="kbl-page">
       {status !== "loading" && !capabilities.isBusinessUser ? (
@@ -324,9 +371,13 @@ export default function KnowledgeListPage() {
             <div className="kbl-results-workspace">
               <PageHeader
                 title="知识资产库"
-                description="汇集公司、项目与个人知识，让经验更容易找到和复用。"
                 actions={
                   <ActionGroup label="知识库操作" className="knowledge-directory-create-actions">
+                    {scope === "personal" && (
+                      <Link className="product-button is-secondary" to="/my/knowledge">
+                        管理个人资料
+                      </Link>
+                    )}
                     {scope === "company" && capabilities.isGovernance && (
                       <CreateKnowledgeDirectoryButton
                         scope="company"
@@ -362,49 +413,51 @@ export default function KnowledgeListPage() {
                   </ActionGroup>
                 }
               />
-              <nav className="kbl-breadcrumbs" aria-label="知识资产目录路径">
-                <button type="button" onClick={() => selectScope("")}>
-                  知识资产库
-                </button>
-                <ChevronRight size={14} aria-hidden="true" />
-                {scope ? (
-                  <button
-                    type="button"
-                    onClick={() => selectScope(scope)}
-                    aria-current={!selectedProject && !directory ? "page" : undefined}
-                  >
-                    {scope === "company" ? "公司库" : scope === "project" ? "项目库" : "个人库"}
+              {!showGlobalSearch && (
+                <nav className="kbl-breadcrumbs" aria-label="知识资产目录路径">
+                  <button type="button" onClick={() => selectScope("")}>
+                    知识资产库
                   </button>
-                ) : (
-                  <span aria-current="page">全库搜索</span>
-                )}
-                {selectedProject && (
-                  <>
-                    <ChevronRight size={14} aria-hidden="true" />
+                  <ChevronRight size={14} aria-hidden="true" />
+                  {scope ? (
                     <button
                       type="button"
-                      onClick={() => selectProject(selectedProject.projectId)}
-                      aria-current={!directory ? "page" : undefined}
+                      onClick={() => selectScope(scope)}
+                      aria-current={!selectedProject && !directory ? "page" : undefined}
                     >
-                      {selectedProject.projectName}
+                      {scope === "company" ? "公司库" : scope === "project" ? "项目库" : "个人库"}
                     </button>
-                  </>
-                )}
-                {directoryAncestors.map((ancestor) => (
-                  <span className="kbl-breadcrumb-segment" key={ancestor.directory_key}>
-                    <ChevronRight size={14} aria-hidden="true" />
-                    <button type="button" onClick={() => selectDirectory(ancestor)}>
-                      {ancestor.name}
-                    </button>
-                  </span>
-                ))}
-                {directory && (
-                  <>
-                    <ChevronRight size={14} aria-hidden="true" />
-                    <span aria-current="page">{directory.name}</span>
-                  </>
-                )}
-              </nav>
+                  ) : (
+                    <span aria-current="page">全库搜索</span>
+                  )}
+                  {selectedProject && (
+                    <>
+                      <ChevronRight size={14} aria-hidden="true" />
+                      <button
+                        type="button"
+                        onClick={() => selectProject(selectedProject.projectId)}
+                        aria-current={!directory ? "page" : undefined}
+                      >
+                        {selectedProject.projectName}
+                      </button>
+                    </>
+                  )}
+                  {directoryAncestors.map((ancestor) => (
+                    <span className="kbl-breadcrumb-segment" key={ancestor.directory_key}>
+                      <ChevronRight size={14} aria-hidden="true" />
+                      <button type="button" onClick={() => selectDirectory(ancestor)}>
+                        {ancestor.name}
+                      </button>
+                    </span>
+                  ))}
+                  {directory && (
+                    <>
+                      <ChevronRight size={14} aria-hidden="true" />
+                      <span aria-current="page">{directory.name}</span>
+                    </>
+                  )}
+                </nav>
+              )}
               {!showGlobalSearch && (
                 <div className="kbl-content-heading">
                   <div className="kbl-content-title">
@@ -564,6 +617,9 @@ export default function KnowledgeListPage() {
                         <span>包含归档</span>
                       </label>
                     </form>
+                    {showGlobalSearch && !semanticQuery && !semanticResult && historyKey && (
+                      <RecentVisits key={historyKey} historyKey={historyKey} />
+                    )}
                     {semanticError && (
                       <div role="alert" className="kbl-drawer-message is-error">
                         {semanticError}{" "}

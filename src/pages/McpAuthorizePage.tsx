@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import Button from "../components/Button";
 import { FormActions } from "../components/ActionLayout";
 import {
@@ -57,7 +57,11 @@ export default function McpAuthorizePage() {
         description="请核对应用和回调域名。授权不会扩大你的资料访问权限。"
       />
       <PageSection title="本次连接">
-        {error && <p role="alert">{error}</p>}
+        {error && (
+          <p role="alert">
+            {error} <Link to="/my/workbuddy">返回个人工具接入</Link>
+          </p>
+        )}
         {!view && !error && <p role="status">正在读取授权请求…</p>}
         {view && (
           <>

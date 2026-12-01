@@ -458,6 +458,7 @@ async def list_grants(
     caller: CallerContext,
     *,
     status: str | None = None,
+    request_id: uuid.UUID | None = None,
     offset: int = 0,
     limit: int = 20,
 ) -> GrantsListResponse:
@@ -490,6 +491,8 @@ async def list_grants(
             true() if _is_governance(caller) else KnowledgeAsset.project_id.in_(managed_projects),
         ),
     ]
+    if request_id is not None:
+        conditions.append(AccessGrant.source_request_id == request_id)
     if status is not None:
         conditions.append(effective_status == status)
     base = (

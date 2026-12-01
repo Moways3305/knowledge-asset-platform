@@ -88,7 +88,9 @@ export default function ReviewPage() {
         <div className="gw-feedback is-info" role="status">
           {!loading && !forbidden && !loadFailed && items.length === 0
             ? "当前可见审核记录中未找到该事项，可能已处理或不在当前身份的可见范围。"
-            : "正在查看指定的审核事项。"}
+            : focusProjectId && !focusReviewId
+              ? "当前仅显示本项目的审核事项。"
+              : "正在查看指定的审核事项。"}
           {completedTarget ? (
             <Link className="btn-small" to={completedBackTo}>
               返回已完成任务
@@ -170,7 +172,7 @@ export default function ReviewPage() {
               onClick={() => setBulkAction("approve")}
               type="button"
             >
-              批量通过（{selectedEligible.length}）
+              批量确认（{selectedEligible.length}）
             </button>
             <button
               className="gw-action is-danger"
@@ -182,7 +184,7 @@ export default function ReviewPage() {
               }}
               type="button"
             >
-              批量驳回（{selectedEligible.length}）
+              批量拒绝（{selectedEligible.length}）
             </button>
           </>
         )}
@@ -238,7 +240,7 @@ export default function ReviewPage() {
       <ConfirmDialog
         open={Boolean(rejectTarget)}
         title="拒绝审核"
-        description="填写原因后提交，便于申请人补充或修正内容。"
+        description="拒绝后本次审核将结束，原因会反馈给提交人。"
         confirmText="确认拒绝"
         busy={Boolean(rejectTarget && busyId === rejectTarget.id)}
         busyText="正在提交…"
@@ -257,7 +259,7 @@ export default function ReviewPage() {
           <textarea
             value={rejectReason}
             maxLength={500}
-            placeholder="说明需要补充或修正的内容"
+            placeholder="说明本次未通过的原因"
             onChange={(event) => setRejectReason(event.target.value)}
           />
         </label>
@@ -442,9 +444,9 @@ export default function ReviewPage() {
       </DetailDrawer>
       <ConfirmDialog
         open={bulkAction !== null}
-        title={bulkAction === "approve" ? "批量通过审核" : "批量驳回审核"}
+        title={bulkAction === "approve" ? "批量确认审核" : "批量拒绝审核"}
         description={`将处理选中的 ${selectedEligible.length} 项；服务端会逐项重新核验状态和权限，变化项将安全跳过。`}
-        confirmText={bulkAction === "approve" ? "确认批量通过" : "确认批量驳回"}
+        confirmText={bulkAction === "approve" ? "确认所选事项" : "确认批量拒绝"}
         busy={bulkBusy}
         danger={bulkAction === "reject"}
         error={rejectError}
@@ -459,11 +461,11 @@ export default function ReviewPage() {
       >
         {bulkAction === "reject" && (
           <label className="gw-reject-field">
-            <span>同批驳回原因</span>
+            <span>同批拒绝原因</span>
             <textarea
               value={rejectReason}
               maxLength={500}
-              placeholder="说明需要补充或修正的内容"
+              placeholder="说明本次未通过的原因"
               onChange={(event) => setRejectReason(event.target.value)}
             />
           </label>

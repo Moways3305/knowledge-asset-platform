@@ -201,6 +201,14 @@ export async function fetchKnowledgeList(params: KnowledgeQueryParams): Promise<
   return (await fetchKnowledgePage(params)).items;
 }
 
+export async function fetchVisitedTitles(ids: string[]) {
+  const query = new URLSearchParams(ids.map((id) => ["asset_id", id]));
+  const response = await apiGet<{ items: { id: string; title: string }[] }>(
+    `/api/v1/knowledge/recent-visits?${query}`,
+  );
+  return ids.flatMap((id) => response.items.filter((item) => item.id === id));
+}
+
 export async function fetchKnowledgeDetail(id: string): Promise<KnowledgeDetailVM> {
   const data = await apiGet<KnowledgeDetailDTO>(`/api/v1/knowledge/${id}`);
   return mapDetail(data);
@@ -324,8 +332,10 @@ export async function fetchLifecycleEvents(assetId: string): Promise<LifecycleEv
 export async function fetchOriginalAccessGrants(
   status: "active" | "expired" | "revoked" | "" = "",
   offset = 0,
+  requestId?: string,
 ): Promise<GrantsListResponseDTO> {
   const params = new URLSearchParams({ offset: String(offset), limit: "20" });
+  if (requestId) params.set("request_id", requestId);
   if (status) params.set("status", status);
   return apiGet<GrantsListResponseDTO>(`/api/v1/original-access/grants?${params}`);
 }

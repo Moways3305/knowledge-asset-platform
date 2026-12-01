@@ -80,42 +80,65 @@ export function useAdminWeKnoraModels() {
     setError(null);
     setNotConfigured(false);
     setForbidden(false);
-    try {
-      const [availableModels, configs, modelDefaults] = await Promise.all([
+    const [foundation, external] = await Promise.allSettled([
+      Promise.all([
         fetchWeknoraModels(),
         fetchWeknoraKbConfigs(),
         isGlobalOperator ? fetchWeknoraDefaultModels() : Promise.resolve(emptyDefaults),
-      ]);
-      if (version !== loadVersion.current) return;
+      ]),
+      isGlobalOperator
+        ? Promise.all([fetchModelConnections(), fetchModelUsageAssignments()])
+        : Promise.resolve(null),
+    ]);
+    if (version !== loadVersion.current) return;
+    setLoading(false);
+    if (
+      [foundation, external].some(
+        (result) =>
+          result.status === "rejected" &&
+          result.reason instanceof ApiError &&
+          [401, 403].includes(result.reason.status),
+      )
+    ) {
+      loadedRole.current = null;
+      setModels([]);
+      setKbConfigs([]);
+      setDefaults(emptyDefaults);
+      setExternalConnections([]);
+      setExternalDefaultRef("");
+      setSelectedKb(null);
+      setMigrationResult(null);
+      setForbidden(true);
+      setError("当前身份仅可查看允许的配置摘要。");
+      return;
+    }
+    const errors: string[] = [];
+    if (foundation.status === "fulfilled") {
+      const [availableModels, configs, modelDefaults] = foundation.value;
       setModels(availableModels);
       setKbConfigs(configs);
       setDefaults(modelDefaults);
-      loadedRole.current = isGlobalOperator;
-      if (isGlobalOperator) {
-        const [connections, assignments] = await Promise.all([
-          fetchModelConnections(),
-          fetchModelUsageAssignments(),
-        ]);
-        if (version !== loadVersion.current) return;
-        setExternalConnections(connections.items);
-        setExternalDefaultRef(assignments.external_llm_default?.model_ref ?? "");
-      }
-    } catch (caught) {
-      if (version !== loadVersion.current) return;
-      if (caught instanceof ApiError && caught.status === 503) setNotConfigured(true);
-      else if (caught instanceof ApiError && [401, 403].includes(caught.status)) {
-        loadedRole.current = null;
-        setModels([]);
-        setKbConfigs([]);
-        setExternalConnections([]);
-        setSelectedKb(null);
-        setMigrationResult(null);
-        setForbidden(true);
-        setError("当前身份仅可查看允许的配置摘要。");
-      } else setError("模型与知识库配置暂时无法加载，请刷新后重试。");
-    } finally {
-      if (version === loadVersion.current) setLoading(false);
+    } else if (
+      foundation.reason instanceof ApiError &&
+      foundation.reason.status === 503 &&
+      foundation.reason.deniedReason === "weknora_not_configured"
+    ) {
+      setNotConfigured(true);
+      setModels([]);
+      setKbConfigs([]);
+      setDefaults(emptyDefaults);
+    } else {
+      errors.push("知识库配置");
     }
+    if (external.status === "fulfilled") {
+      const [connections, assignments] = external.value ?? [];
+      setExternalConnections(connections?.items ?? []);
+      setExternalDefaultRef(assignments?.external_llm_default?.model_ref ?? "");
+    } else {
+      errors.push("外部模型配置");
+    }
+    if (errors.length) setError(`${errors.join("、")}暂时无法加载，请刷新后重试。`);
+    loadedRole.current = isGlobalOperator;
   }, [isGlobalOperator]);
 
   useEffect(() => {

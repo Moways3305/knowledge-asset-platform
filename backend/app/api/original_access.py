@@ -170,9 +170,12 @@ async def revoke_grant(
 @router.get("/original-access/grants", response_model=GrantsListResponse)
 async def list_grants(
     status: Literal["active", "expired", "revoked"] | None = Query(default=None),
+    request_id: uuid.UUID | None = None,
     offset: int = Query(default=0, ge=0),
     limit: int = Query(default=20, ge=1, le=100),
     caller: CallerContext = Depends(get_caller_context),
     session: AsyncSession = Depends(get_db),
 ) -> GrantsListResponse:
-    return await oa_service.list_grants(session, caller, status=status, offset=offset, limit=limit)
+    return await oa_service.list_grants(
+        session, caller, status=status, offset=offset, limit=limit, request_id=request_id
+    )

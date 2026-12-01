@@ -118,11 +118,11 @@
     grid-template-columns: 1fr;
   }
   .aex-footer {
-    flex-direction: column;
+    flex-wrap: wrap;
   }
   .aex-footer a,
   .aex-footer button {
     justify-content: center;
-    width: 100%;
+    max-width: 100%;
   }
 }

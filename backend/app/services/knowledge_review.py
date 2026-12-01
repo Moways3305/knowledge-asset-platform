@@ -7,7 +7,7 @@ from hashlib import sha256
 from types import SimpleNamespace
 
 from fastapi import HTTPException
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, case, func, or_, select
 
 from app.db.utils import as_utc as stamp
 from app.db.utils import utc_now
@@ -738,7 +738,7 @@ async def scan_due_reviews(session, *, resume_only=False):
     return len(processed)
 
 
-async def list_maintenance(session, caller, *, page=1, page_size=25):
+async def list_maintenance(session, caller, *, page=1, page_size=25, kind=None, scope=None):
     """SQL-filtered manager tasks + caller's own resolved reports; no global counts."""
     if not caller.is_active or not caller.is_business_user:
         raise reject(403, "请使用有效业务身份")
@@ -817,6 +817,16 @@ async def list_maintenance(session, caller, *, page=1, page_size=25):
             report_visible,
         ),
     ]
+    if scope:
+        filters.append(asset.scope == scope)
+    if kind:
+        task_kind = case(
+            (own_resolved, "verify"),
+            (and_(managed, open_issue), "corrections"),
+            (agent_count > 0, "agent"),
+            else_="review",
+        )
+        filters.append(task_kind == kind)
     total = await session.scalar(select(func.count()).select_from(asset).where(*filters))
     rows = (
         await session.execute(

@@ -253,6 +253,18 @@ async def list_knowledge(
     )
 
 
+@router.get("/knowledge/recent-visits", response_model=KnowledgeListResponse)
+async def recent_visits(
+    asset_id: list[uuid.UUID] = Query(min_length=1, max_length=5),
+    caller: CallerContext = Depends(get_caller_context),
+    session: AsyncSession = Depends(get_db),
+) -> KnowledgeListResponse:
+    """Resolve the client's last visited IDs against the current discovery policy."""
+    return await knowledge_service.list_knowledge(
+        session, caller, asset_ids=asset_id, page_size=5, require_directory_context=False
+    )
+
+
 @router.get("/projects/{project_id}/knowledge", response_model=KnowledgeListResponse)
 async def list_project_workspace_knowledge(
     project_id: uuid.UUID,

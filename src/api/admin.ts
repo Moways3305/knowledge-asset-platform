@@ -10,6 +10,7 @@ import type {
   IndexingReparseRequestDTO,
   IndexingRetryRequestDTO,
   LLMUsageAggregateResponseDTO,
+  LogWindow,
   OpsIndexingDTO,
   ProcessingTimeoutRecoveryDTO,
 } from "../types/ops";
@@ -99,6 +100,20 @@ export async function fetchIndexingJobs(jobId?: string): Promise<IndexingJobList
       ? `/admin/ops/indexing/jobs?job_id=${encodeURIComponent(jobId)}`
       : "/admin/ops/indexing/jobs",
   );
+}
+
+export function fetchIndexingJobPage(
+  page: number,
+  operation: string,
+  status: string,
+  date: string,
+  pageSize = 10,
+) {
+  const query = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
+  if (operation !== "all") query.set("operation_type", operation);
+  if (status !== "all") query.set("status", status);
+  if (date) query.set("requested_date", date);
+  return apiGet<IndexingJobListResponseDTO>(`/admin/ops/indexing/jobs?${query}`);
 }
 
 export async function fetchIndexingHealth(windowHours = 24): Promise<IndexingHealthDTO> {
@@ -253,6 +268,9 @@ export async function migrateWeknoraKb(
 export async function fetchAudit(
   params: {
     logType?: string;
+    recordWindow?: LogWindow;
+    groupIngest?: boolean;
+    failureStage?: string;
     action?: string;
     severity?: string;
     isProcessed?: boolean;
@@ -262,7 +280,10 @@ export async function fetchAudit(
   } = {},
 ): Promise<AuditListResponseDTO> {
   const qs = new URLSearchParams();
+  if (params.groupIngest) qs.set("group_ingest", "true");
+  if (params.failureStage) qs.set("failure_stage", params.failureStage);
   if (params.logType) qs.set("log_type", params.logType);
+  if (params.recordWindow) qs.set("record_window", params.recordWindow);
   if (params.action) qs.set("action", params.action);
   if (params.severity) qs.set("severity", params.severity);
   if (params.isProcessed !== undefined) qs.set("is_processed", String(params.isProcessed));

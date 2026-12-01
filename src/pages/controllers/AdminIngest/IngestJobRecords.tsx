@@ -15,10 +15,9 @@ export function IngestJobRecords({ controller }: { controller: AdminIngestContro
     setJobPage,
     setJobStatusFilter,
     setJobDateFilter,
-    opsJobs,
-    jobsState,
-    loadOpsJobs,
-    filteredJobs,
+    jobHistory,
+    historyState,
+    retryHistory,
     currentJobPage,
     setSelectedJob,
     jobPageCount,
@@ -101,28 +100,25 @@ export function IngestJobRecords({ controller }: { controller: AdminIngestContro
             </button>
           )}
         </div>
-        <p className="ingest-record-hint">
-          仅展示最近 20 条作业；筛选在已加载的 {opsJobs.length} 条内生效。
-        </p>
       </div>
-      {jobsState === "error" && (
+      {historyState === "error" && (
         <p role="alert" className="is-error">
-          最近作业暂时无法加载。{opsJobs.length > 0 && "以下保留上次结果，状态可能已变化。"}
-          <button className="btn-small" onClick={() => void loadOpsJobs()}>
+          作业记录暂时无法加载。{jobHistory.items.length > 0 && "以下为上次查询结果。"}
+          <button className="btn-small" onClick={retryHistory}>
             重试加载作业
           </button>
         </p>
       )}
       <DataTable
         ariaLabel="最近作业记录"
-        rows={filteredJobs.slice((currentJobPage - 1) * 10, currentJobPage * 10)}
+        rows={jobHistory.items}
         rowKey={(job) => job.job_id}
-        loading={jobsState === "loading" && opsJobs.length === 0}
+        loading={historyState === "loading"}
         loadingText="正在读取作业状态…"
         emptyText={
-          jobsState === "error"
+          historyState === "error"
             ? "暂无可显示的作业记录"
-            : opsJobs.length
+            : jobDateFilter || jobTypeFilter !== "all" || jobStatusFilter !== "all"
               ? "当前筛选下没有作业，请调整筛选条件。"
               : "当前没有索引维护作业。"
         }
@@ -171,14 +167,16 @@ export function IngestJobRecords({ controller }: { controller: AdminIngestContro
           },
         ]}
       />
-      <PagePagination
-        className="ingest-record-pagination"
-        ariaLabel="作业记录分页"
-        page={currentJobPage}
-        totalPages={jobPageCount}
-        onPageChange={setJobPage}
-        summary={`匹配 ${filteredJobs.length} 条 · 第 ${currentJobPage} / ${jobPageCount} 页`}
-      />
+      {historyState === "ready" && (
+        <PagePagination
+          className="ingest-record-pagination"
+          ariaLabel="作业记录分页"
+          page={currentJobPage}
+          totalPages={jobPageCount}
+          onPageChange={setJobPage}
+          summary={`匹配 ${jobHistory.total} 条 · 第 ${currentJobPage} / ${jobPageCount} 页`}
+        />
+      )}
     </section>
   );
 }

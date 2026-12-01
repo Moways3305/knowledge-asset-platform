@@ -92,6 +92,7 @@ async def list_knowledge(
     page: int = 1,
     page_size: int = 50,
     require_directory_context: bool = True,
+    asset_ids: list[uuid.UUID] | None = None,
 ) -> KnowledgeListResponse:
     """Return a permission-filtered, stable page of discoverable assets."""
     # include_archived is retained for legacy clients; discovery policy still excludes archived assets.
@@ -132,6 +133,8 @@ async def list_knowledge(
         )
 
     conditions = [discovery_filter(caller)]
+    if asset_ids is not None:
+        conditions.append(KnowledgeAsset.id.in_(asset_ids))
     if scope:
         conditions.append(KnowledgeAsset.scope == scope)
     if project_id is not None:

@@ -33,7 +33,7 @@ export default function ModuleNavigation({
           .filter((entry) => entry.to !== "/upload")
           .map((entry) => (
             <NavLink key={entry.to} to={entry.to} end>
-              {entry.label}
+              {entry.to === "/knowledge" ? "浏览资料" : entry.label}
             </NavLink>
           ))}
       </nav>

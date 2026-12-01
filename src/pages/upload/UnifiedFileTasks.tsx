@@ -119,6 +119,22 @@ export default function UnifiedFileTasks({ flow }: { flow: UploadFlow }) {
         await flow.loadLocalPending();
       }
     });
+  if (!rows.length && !flow.uploadSession && !error) {
+    if (flow.localPendingError)
+      return (
+        <p role="alert">
+          {flow.localPendingError}{" "}
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => void flow.loadLocalPending()}
+          >
+            重新加载文件任务
+          </button>
+        </p>
+      );
+    return flow.localPendingLoading ? <p role="status">正在读取文件任务…</p> : null;
+  }
   return (
     <section className="upload77-wecom upload-file-tasks" aria-labelledby="local-pending-title">
       <div className="upload77-section-head">
@@ -256,10 +272,12 @@ export default function UnifiedFileTasks({ flow }: { flow: UploadFlow }) {
         role="region"
         aria-label="已选文件操作"
       >
-        <label className="upload-select-all">
-          <PendingSelectAll tasks={tasks} flow={flow} />
-          全选当前可处理项
-        </label>
+        {tasks.length > 0 && (
+          <label className="upload-select-all">
+            <PendingSelectAll tasks={tasks} flow={flow} />
+            全选当前可处理项
+          </label>
+        )}
         {flow.batchSelection.length > 0 && (
           <>
             <strong>

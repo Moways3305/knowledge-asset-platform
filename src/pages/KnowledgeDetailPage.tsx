@@ -191,6 +191,8 @@ export default function KnowledgeDetailPage() {
     { label: "维护人", value: asset.maintainerName },
     { label: "访问范围", value: visibilityLabel[asset.visibility] },
     { label: "AI 使用等级", value: aiAccessLabelMap[asset.aiAccessLevel] },
+  ];
+  const diagnosticFacts = [
     {
       label: "问答索引",
       value: asset.indexStatus ? (indexStatusLabel[asset.indexStatus] ?? asset.indexStatus) : "",
@@ -691,6 +693,21 @@ export default function KnowledgeDetailPage() {
                   </div>
                 )}
               </dl>
+              {!crossProjectSummary && diagnosticFacts.some((fact) => fact.value) && (
+                <details className="admin-row-details">
+                  <summary>检索与处理状态</summary>
+                  <dl className="kdetail-facts">
+                    {diagnosticFacts
+                      .filter((fact) => fact.value)
+                      .map((fact) => (
+                        <div key={fact.label}>
+                          <dt>{fact.label}</dt>
+                          <dd>{fact.value}</dd>
+                        </div>
+                      ))}
+                  </dl>
+                </details>
+              )}
               {!crossProjectSummary && asset.indexStatus === "index_failed" && (
                 <div className="kdetail-inline-error" role="alert">
                   {asset.indexErrorMessage ?? "资产已保留，但索引未完成；可在更多操作中恢复索引。"}

@@ -56,6 +56,7 @@ import "../styles/admin-management.css";
 
 const mobileLabels: Record<string, string> = {
   work: "工作",
+  admin: "管理",
   knowledge: "知识",
   agents: "AI 空间",
   project: "项目",
@@ -252,7 +253,7 @@ function AppShell() {
         </main>
         <nav className="mobile-workspace-nav" aria-label="手机快捷导航">
           {primary
-            .filter((item) => item.key !== "admin")
+            .filter((item) => item.key !== "admin" || !capabilities.isBusinessUser)
             .map(({ key, to, label, icon: Icon }) => (
               <Link
                 key={key}

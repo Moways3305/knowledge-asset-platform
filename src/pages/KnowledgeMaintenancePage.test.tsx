@@ -55,3 +55,19 @@ it("supports retry and a clear empty state", async () => {
   fireEvent.click(screen.getByRole("button", { name: "重试" }));
   expect(await screen.findByText(/暂无待办/)).toBeInTheDocument();
 });
+
+it("resets the page and queries the entire visible scope when a filter changes", async () => {
+  vi.mocked(fetchMaintenance).mockResolvedValue({ total: 60, page: 3, page_size: 25, items: [] });
+  render(
+    <MemoryRouter initialEntries={["/knowledge-maintenance?page=3"]}>
+      <KnowledgeMaintenancePage />
+    </MemoryRouter>,
+  );
+  await screen.findByText("共 60 项待办");
+  vi.mocked(fetchMaintenance).mockResolvedValue({ total: 0, page: 1, page_size: 25, items: [] });
+  fireEvent.change(screen.getByRole("combobox", { name: "资料范围" }), {
+    target: { value: "project" },
+  });
+  expect(await screen.findByText("没有符合筛选条件的待办。")).toBeVisible();
+  expect(fetchMaintenance).toHaveBeenLastCalledWith(1, "", "project");
+});

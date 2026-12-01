@@ -48,10 +48,14 @@ router = APIRouter(prefix="/api/v1", tags=["lifecycle"])
 async def knowledge_maintenance_list(
     page: int = Query(1, ge=1),
     page_size: int = Query(25, ge=1, le=50),
+    kind: Literal["verify", "corrections", "agent", "review"] | None = None,
+    scope: Literal["personal", "project", "company"] | None = None,
     caller: CallerContext = Depends(get_caller_context),
     session: AsyncSession = Depends(get_db),
 ):
-    return await knowledge_review.list_maintenance(session, caller, page=page, page_size=page_size)
+    return await knowledge_review.list_maintenance(
+        session, caller, page=page, page_size=page_size, kind=kind, scope=scope
+    )
 
 
 @router.get("/knowledge/{asset_id}/trust", response_model=ReviewState)

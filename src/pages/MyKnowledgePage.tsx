@@ -140,6 +140,9 @@ export default function MyKnowledgePage() {
           description="管理个人资料，并将成熟内容提交到项目。"
           actions={
             <>
+              <Link className="btn-small" to="/knowledge?scope=personal">
+                浏览个人库
+              </Link>
               <Link
                 className="btn-small-primary mk83-header-action"
                 to="/upload?source=local"
@@ -153,62 +156,6 @@ export default function MyKnowledgePage() {
         />
 
         <div className="personal-library-layout">
-          <aside className="personal-library-context" aria-label="个人知识库概况">
-            {" "}
-            {!forbidden && kbState === "ready" && kb?.exists && (
-              <div className="personal-kb-summary">
-                <Database size={18} aria-hidden="true" />
-                <div>
-                  <span>个人知识库</span>
-                  <strong>{kb.display_name || "我的知识库"}</strong>
-                </div>
-                <span className={`mk83-status mk83-status-${kbStatus(kb.status).tone}`}>
-                  {kbStatus(kb.status).label}
-                </span>
-                <div className="mk83-kb-actions">
-                  {kb.status === "init_failed" && (
-                    <button
-                      type="button"
-                      className="btn-small-primary"
-                      disabled={actionBusy}
-                      onClick={() => void createKb(false)}
-                    >
-                      重新初始化
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className="btn-small"
-                    onClick={() => {
-                      setKbName(kb.display_name ?? "");
-                      setDialogKind("rename-kb");
-                    }}
-                  >
-                    修改名称
-                  </button>
-                </div>
-              </div>
-            )}
-            {!forbidden && kbState === "ready" && kb && !kb.exists && (
-              <div className="personal-kb-onboarding">
-                <Database size={20} aria-hidden="true" />
-                <div>
-                  <strong>尚未创建个人知识库</strong>
-                  <span>创建后即可集中管理个人资料。</span>
-                </div>
-                <button
-                  type="button"
-                  className="btn-small-primary"
-                  onClick={() => {
-                    setKbName("");
-                    setDialogKind("create-kb");
-                  }}
-                >
-                  创建知识库
-                </button>
-              </div>
-            )}
-          </aside>
           <div className="personal-library-results">
             {" "}
             {notice && (
@@ -671,6 +618,62 @@ export default function MyKnowledgePage() {
               )}
             </PageSection>
           </div>
+          <aside className="personal-library-context" aria-label="个人知识库概况">
+            {" "}
+            {!forbidden && kbState === "ready" && kb?.exists && (
+              <div className="personal-kb-summary">
+                <Database size={18} aria-hidden="true" />
+                <div>
+                  <span>个人知识库</span>
+                  <strong>{kb.display_name || "我的知识库"}</strong>
+                </div>
+                <span className={`mk83-status mk83-status-${kbStatus(kb.status).tone}`}>
+                  {kbStatus(kb.status).label}
+                </span>
+                <div className="mk83-kb-actions">
+                  {kb.status === "init_failed" && (
+                    <button
+                      type="button"
+                      className="btn-small-primary"
+                      disabled={actionBusy}
+                      onClick={() => void createKb(false)}
+                    >
+                      重新初始化
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn-small"
+                    onClick={() => {
+                      setKbName(kb.display_name ?? "");
+                      setDialogKind("rename-kb");
+                    }}
+                  >
+                    修改名称
+                  </button>
+                </div>
+              </div>
+            )}
+            {!forbidden && kbState === "ready" && kb && !kb.exists && (
+              <div className="personal-kb-onboarding">
+                <Database size={20} aria-hidden="true" />
+                <div>
+                  <strong>个人知识检索</strong>
+                  <span>创建个人知识库后，可为个人资料建立检索索引。</span>
+                </div>
+                <button
+                  type="button"
+                  className="btn-small-primary"
+                  onClick={() => {
+                    setKbName("");
+                    setDialogKind("create-kb");
+                  }}
+                >
+                  创建知识库
+                </button>
+              </div>
+            )}
+          </aside>
         </div>
 
         <ConfirmDialog

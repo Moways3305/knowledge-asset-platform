@@ -170,13 +170,13 @@ export default function AdminAuthSecurityPage() {
                     {[...(data?.recent_events ?? [])]
                       .sort(
                         (left, right) =>
-                          Number(!UNLOCKABLE.has(left.result)) -
-                          Number(!UNLOCKABLE.has(right.result)),
+                          Number(right.user_status === "locked") -
+                          Number(left.user_status === "locked"),
                       )
                       .map((event) => (
                         <tr
                           key={event.attempt_id}
-                          className={UNLOCKABLE.has(event.result) ? "is-actionable" : ""}
+                          className={event.user_status === "locked" ? "is-actionable" : ""}
                         >
                           <td data-label="时间" className="secops-time">
                             {formatBeijingTime(event.created_at)}
@@ -195,7 +195,14 @@ export default function AdminAuthSecurityPage() {
                                   : "未提供原因")}
                           </td>
                           <td data-label="用户" className="secops-primary">
-                            {event.user_name ?? "未识别账号"}
+                            {event.user_id ? (
+                              <details className="admin-row-details">
+                                <summary>{event.user_name ?? "查看账号"}</summary>
+                                <SessionTools userId={event.user_id} />
+                              </details>
+                            ) : (
+                              (event.user_name ?? "未识别账号")
+                            )}
                           </td>
                           <td data-label="账号状态">
                             {userStatusLabel[event.user_status ?? ""] ?? "状态未知"}

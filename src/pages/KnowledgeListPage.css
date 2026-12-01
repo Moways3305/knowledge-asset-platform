@@ -200,6 +200,7 @@
   overflow-wrap: anywhere;
 }
 .kbl-breadcrumbs button {
+  min-height: var(--control-height-sm);
   cursor: pointer;
 }
 .kbl-breadcrumbs button:hover {
@@ -975,6 +976,36 @@
     grid-template-columns: minmax(0, 1fr);
   }
   .kbl-semantic-form > div {
-    flex-direction: column;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .kbl-semantic-form > div > input:not([type="checkbox"]) {
+    flex: 1 1 12rem;
+    min-width: min(12rem, 100%);
+  }
+}
+
+.kbl-recent-visits {
+  margin-top: 24px;
+}
+.kbl-recent-visits h3 {
+  margin: 0 0 6px;
+  font-size: 14px;
+}
+.kbl-recent-visits a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 760px) {
+  .kbl-page .product-page-heading {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 }

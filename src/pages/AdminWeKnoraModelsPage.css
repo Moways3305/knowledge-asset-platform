@@ -87,7 +87,8 @@
 
   .mf-connection-row > button {
     grid-column: 2 / 4;
-    width: 100%;
+    justify-self: start;
+    width: fit-content;
   }
 }
 
@@ -1060,7 +1061,7 @@
     justify-content: stretch;
   }
   .mf-kb-row-actions button {
-    flex: 1;
+    flex: 0 1 auto;
   }
   .mf-modal-model-grid {
     grid-template-columns: 1fr;

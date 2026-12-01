@@ -1538,6 +1538,15 @@ export const HELP_GUIDES: HelpGuide[] = [
 export const HELP_GROUPS = [...new Set(HELP_GUIDES.map((guide) => guide.group))];
 export function searchHelp(query: string) {
   const terms = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  const rank = (guide: (typeof HELP_GUIDES)[number]) =>
+    terms.reduce(
+      (score, term) =>
+        score +
+        (guide.title.toLocaleLowerCase().includes(term) ? 8 : 0) +
+        (guide.faq?.some((item) => item.question.toLocaleLowerCase().includes(term)) ? 3 : 0) +
+        (guide.summary.toLocaleLowerCase().includes(term) ? 1 : 0),
+      0,
+    );
   return HELP_GUIDES.filter((guide) => {
     const text = [
       guide.title,
@@ -1555,5 +1564,5 @@ export function searchHelp(query: string) {
       .join(" ")
       .toLocaleLowerCase();
     return terms.every((term) => text.includes(term));
-  });
+  }).sort((a, b) => rank(b) - rank(a));
 }

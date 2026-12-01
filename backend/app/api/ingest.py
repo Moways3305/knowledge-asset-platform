@@ -51,6 +51,7 @@ from app.services import upload_sessions as upload_session_service
 from app.services.desensitization import DesensitizationEngine, get_desensitizer
 from app.services.generation_models import get_generation_llm_client
 from app.services.llm_client import LLMClient, NullLLMClient
+from app.services.log_archive import LogWindow
 from app.services.storage import (
     MAX_UPLOAD_BYTES,
     LocalFileStorage,
@@ -1190,11 +1191,23 @@ async def refresh_parse(
 @router.get("/admin/ingest", response_model=AdminIngestListResponse)
 async def list_admin_ingest(
     request: Request,
+    failure_window: LogWindow | None = Query(
+        default=None,
+        description="recent 包含全部非失败任务及近 7 天更新的失败任务。archived 仅包含超过 7 天的失败任务。",
+    ),
+    offset: int = Query(default=0, ge=0),
+    limit: int | None = Query(default=None, ge=1, le=200),
     caller: CallerContext = Depends(get_caller_context),
     session: AsyncSession = Depends(get_db),
 ) -> AdminIngestListResponse:
-    items = await ingest_service.list_admin_ingest(session, caller, trace_id=get_trace_id(request))
-    return AdminIngestListResponse(items=items, total=len(items))
+    return await ingest_service.list_admin_ingest(
+        session,
+        caller,
+        trace_id=get_trace_id(request),
+        failure_window=failure_window,
+        offset=offset,
+        limit=limit,
+    )
 
 
 _confirmed_task_result = ingest_bulk.confirmed_task_result

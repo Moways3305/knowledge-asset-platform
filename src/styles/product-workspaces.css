@@ -348,9 +348,66 @@
   font-size: 14px;
   min-height: 36px;
 }
-/* Keep compact controls usable by touch without stretching them across the page. */
-@media (max-width: 700px) {
-  .workspace-shell
+/* Shared action sizes also apply to controls rendered in a portal. */
+:is(.workspace-shell, .experience-overlay)
+  :is(details > summary, .ao84-text-action, .aw-plain-button) {
+  min-height: var(--control-height-sm);
+  align-content: center;
+  cursor: pointer;
+}
+
+:is(.workspace-shell, .experience-overlay)
+  :is(button, a[href], summary, select, input):focus-visible {
+  outline: 2px solid var(--color-primary-deep);
+  outline-offset: 2px;
+}
+
+:is(.workspace-shell, .experience-overlay)
+  :is(.form-actions, .product-page-actions, .task-modal-footer)
+  :is(
+    .product-button,
+    .btn-primary,
+    .btn-secondary,
+    .btn-small,
+    .btn-small-primary,
+    .btn-small-danger
+  ):not(.is-icon-only, .mf-refresh) {
+  flex: 0 1 auto;
+  width: fit-content;
+  max-width: 100%;
+  min-height: var(--action-height);
+  gap: 6px;
+  padding: 5px var(--action-padding-inline, 12px);
+  border-radius: var(--radius-md);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+:is(.product-button, .btn-small, .btn-small-primary, .btn-small-danger) > svg {
+  flex-shrink: 0;
+}
+
+.workspace-shell :is(.deck-back, .global-task-status, .notification-bell-trigger),
+.workspace-shell .management-module-navigation.is-rail-menu .action-menu-trigger,
+.workspace-shell .action-menu-trigger.is-icon-only,
+.notification-inbox-drawer .inbox-tools button[aria-label] {
+  min-width: var(--control-icon-size);
+  min-height: var(--control-icon-size);
+  padding: 0;
+}
+
+.workspace-shell .mf-page .mf-page-actions .mf-refresh {
+  width: var(--action-height);
+  min-height: var(--action-height);
+  height: var(--action-height);
+  padding: 0;
+}
+
+@media (max-width: 700px), (pointer: coarse) {
+  :is(.workspace-shell, .experience-overlay)
     :is(
       button,
       select,
@@ -358,11 +415,7 @@
       a.product-button,
       a.btn-small
     ) {
-    min-height: 40px;
-  }
-  .workspace-shell .notification-bell-trigger {
-    width: 40px;
-    height: 40px;
+    min-height: var(--control-height);
   }
 }
 
