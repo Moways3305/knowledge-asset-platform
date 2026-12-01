@@ -222,7 +222,7 @@ try {
         await page.goto(`${base}${target.path}`, { waitUntil: "networkidle" });
         await page.locator(target.root).waitFor();
         if (target.name === "people" && scenario === "normal") {
-          await page.getByRole("button", { name: "查看 / 治理" }).click();
+          await page.getByRole("button", { name: "查看人员", exact: true }).click();
           await page.getByRole("dialog", { name: "人员治理详情" }).waitFor();
           for (const name of ["账号", "公司角色", "项目任命"]) {
             await page.getByRole("button", { name, exact: true }).click();
