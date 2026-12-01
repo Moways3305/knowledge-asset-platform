@@ -174,6 +174,37 @@ describe("AdminAuditPage", () => {
     );
   });
 
+  it("opens all matching failures for one stage and returns to the same archive window", async () => {
+    vi.mocked(fetchAudit).mockImplementation(async (params = {}) => {
+      if (params.recordWindow !== "archived") return makeResponse([]);
+      if (params.failureStage === "extraction")
+        return makeResponse([{ ...exceptionItem, action: "ingest.failed" }], { total: 55 });
+      return makeResponse([], {
+        failure_groups: [{ stage: "extraction", count: 55, latest_at: base.created_at }],
+      });
+    });
+    render(
+      <MemoryRouter>
+        <AdminAuditPage />
+      </MemoryRouter>,
+    );
+    fireEvent.change(await screen.findByRole("combobox", { name: "异常记录范围" }), {
+      target: { value: "archived" },
+    });
+    await screen.findByText("内容提取 · 55 条异常");
+    fireEvent.click(screen.getByRole("button", { name: "查看记录" }));
+    await screen.findByText("入库失败");
+    expect(fetchAudit).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        failureStage: "extraction",
+        recordWindow: "archived",
+        isProcessed: false,
+      }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "返回异常汇总" }));
+    expect(await screen.findByText("内容提取 · 55 条异常")).toBeVisible();
+  });
+
   it("filters anomalies server-side and marks an allowed event locally", async () => {
     render(<AdminAuditPage />);
     fireEvent.click(await screen.findByRole("tab", { name: "异常" }));

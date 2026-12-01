@@ -145,7 +145,7 @@ export default function AdminPeoplePage() {
                       onClick={() => void load()}
                       disabled={loading}
                     >
-                      <RefreshCw size={13} /> {loading ? "加载中…" : "搜索 / 刷新"}
+                      <RefreshCw size={13} /> {loading ? "加载中…" : q.trim() ? "搜索" : "刷新"}
                     </button>
                   </div>
                   <div className="pp-toolbar-actions">
@@ -763,7 +763,7 @@ export default function AdminPeoplePage() {
                                     void openDetail(u.user_id, event.currentTarget)
                                   }
                                 >
-                                  {detailLoadingId === u.user_id ? "加载中…" : "查看 / 治理"}
+                                  {detailLoadingId === u.user_id ? "加载中…" : "查看人员"}
                                 </button>
                               </td>
                             </tr>

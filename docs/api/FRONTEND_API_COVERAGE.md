@@ -2,7 +2,7 @@
 
 由 `npm run api:frontend:generate` 生成，契约来源 `docs/api/openapi.json`，人工复核来源 `frontend-api-review.json`。
 
-共 277 个 HTTP 操作；静态调用已接入 224，已有替代流程 14，系统集成 33，传输基础设施 1，动态资源 2，兼容接口 3。
+共 278 个 HTTP 操作；静态调用已接入 225，已有替代流程 14，系统集成 33，传输基础设施 1，动态资源 2，兼容接口 3。
 
 静态调用仅表示找到了封装及直接导入/转导出，不代表每个接口都有独立按钮，也不证明真实环境全流程通过。动态资源单列；请求/响应 DTO 仍由领域适配器和测试校验。
 
@@ -23,7 +23,7 @@
 | `POST /admin/ops/indexing/detect-interruptions` | 静态调用已接入 | `src/api/admin.ts#detectIndexSubmissionInterruptions` → `src/pages/controllers/AdminIngest/useAdminIngest.tsx` | 已找到请求封装及直接引用；实际按钮、权限和响应行为由页面测试验证。 |
 | `POST /admin/ops/indexing/failures/{operation_target}/retry` | 静态调用已接入 | `src/api/admin.ts#triggerTargetedIndexingRetry` → `src/pages/controllers/AdminIngest/useAdminIngest.tsx` | 已找到请求封装及直接引用；实际按钮、权限和响应行为由页面测试验证。 |
 | `GET /admin/ops/indexing/health` | 静态调用已接入 | `src/api/admin.ts#fetchIndexingHealth` → `src/pages/controllers/AdminIngest/useAdminIngest.tsx` | 已找到请求封装及直接引用；实际按钮、权限和响应行为由页面测试验证。 |
-| `GET /admin/ops/indexing/jobs` | 静态调用已接入 | `src/api/admin.ts#fetchIndexingJobs` → `src/pages/controllers/AdminIngest/useAdminIngest.tsx` | 已找到请求封装及直接引用；实际按钮、权限和响应行为由页面测试验证。 |
+| `GET /admin/ops/indexing/jobs` | 静态调用已接入 | `src/api/admin.ts#fetchIndexingJobPage` → `src/components/AdminWorkbenchLinks.tsx`、`src/pages/controllers/AdminIngest/useAdminIngest.tsx`<br>`src/api/admin.ts#fetchIndexingJobs` → `src/pages/controllers/AdminIngest/useAdminIngest.tsx` | 已找到请求封装及直接引用；实际按钮、权限和响应行为由页面测试验证。 |
 | `POST /admin/ops/indexing/markdown-backfill` | 静态调用已接入 | `src/api/admin.ts#backfillMarkdown` → `src/components/operations/IngestTools.tsx` | 已找到请求封装及直接引用；实际按钮、权限和响应行为由页面测试验证。 |
 | `POST /admin/ops/indexing/reparse` | 静态调用已接入 | `src/api/admin.ts#triggerIndexingReparse` → `src/pages/controllers/AdminIngest/useAdminIngest.tsx` | 已找到请求封装及直接引用；实际按钮、权限和响应行为由页面测试验证。 |
 | `POST /admin/ops/indexing/retry` | 静态调用已接入 | `src/api/admin.ts#triggerIndexingRetry` → `src/pages/controllers/AdminIngest/useAdminIngest.tsx` | 已找到请求封装及直接引用；实际按钮、权限和响应行为由页面测试验证。 |
@@ -37,7 +37,7 @@
 | `GET /api/v1/admin/alerts/notifications` | 静态调用已接入 | `src/api/admin.ts#fetchAlertNotifications` → `src/components/operations/ReadTools.tsx` | 已找到请求封装及直接引用；实际按钮、权限和响应行为由页面测试验证。 |
 | `GET /api/v1/admin/alerts/rules` | 静态调用已接入 | `src/api/admin.ts#fetchAlertRules` → `src/pages/AdminAlertSettingsPage.tsx` | 已找到请求封装及直接引用；实际按钮、权限和响应行为由页面测试验证。 |
 | `PATCH /api/v1/admin/alerts/rules/{rule_id}` | 静态调用已接入 | `src/api/admin.ts#updateAlertRule` → `src/pages/AdminAlertSettingsPage.tsx` | 已找到请求封装及直接引用；实际按钮、权限和响应行为由页面测试验证。 |
-| `GET /api/v1/admin/audit` | 静态调用已接入 | `src/api/admin.ts#fetchAudit` → `src/pages/AdminAuditPage.tsx` | 已找到请求封装及直接引用；实际按钮、权限和响应行为由页面测试验证。 |
+| `GET /api/v1/admin/audit` | 静态调用已接入 | `src/api/admin.ts#fetchAudit` → `src/components/AdminWorkbenchLinks.tsx`、`src/pages/AdminAuditPage.tsx` | 已找到请求封装及直接引用；实际按钮、权限和响应行为由页面测试验证。 |
 | `GET /api/v1/admin/audit/trace/{trace_id}` | 静态调用已接入 | `src/api/admin.ts#fetchAuditTrace` → `src/components/operations/ReadTools.tsx` | 已找到请求封装及直接引用；实际按钮、权限和响应行为由页面测试验证。 |
 | `POST /api/v1/admin/audit/{event_id}/mark-processed` | 静态调用已接入 | `src/api/admin.ts#markAuditProcessed` → `src/pages/AdminAuditPage.tsx` | 已找到请求封装及直接引用；实际按钮、权限和响应行为由页面测试验证。 |
 | `GET /api/v1/admin/directory-migration` | 静态调用已接入 | `src/api/naming.ts#fetchDirectoryMigration` → `src/pages/AdminNamingRulesPage.tsx` | 已找到请求封装及直接引用；实际按钮、权限和响应行为由页面测试验证。 |
@@ -193,6 +193,7 @@
 | `POST /api/v1/knowledge/directories` | 静态调用已接入 | `src/api/knowledge.ts#createKnowledgeDirectory` → `src/components/CreateKnowledgeDirectoryButton.tsx` | 已找到请求封装及直接引用；实际按钮、权限和响应行为由页面测试验证。 |
 | `GET /api/v1/knowledge/ops-insights` | 静态调用已接入 | `src/api/knowledge.ts#fetchKnowledgeOpsInsights` → `src/components/operations/ReadTools.tsx` | 已找到请求封装及直接引用；实际按钮、权限和响应行为由页面测试验证。 |
 | `GET /api/v1/knowledge/projects` | 静态调用已接入 | `src/api/knowledge.ts#fetchKnowledgeLibraryProjects` → `src/pages/controllers/KnowledgeList/useKnowledgeList.tsx` | 已找到请求封装及直接引用；实际按钮、权限和响应行为由页面测试验证。 |
+| `GET /api/v1/knowledge/recent-visits` | 静态调用已接入 | `src/api/knowledge.ts#fetchVisitedTitles` → `src/pages/KnowledgeListPage.tsx` | 已找到请求封装及直接引用；实际按钮、权限和响应行为由页面测试验证。 |
 | `POST /api/v1/knowledge/search` | 静态调用已接入 | `src/api/knowledge.ts#searchKnowledge` → `src/pages/controllers/KnowledgeList/useKnowledgeList.tsx` | 已找到请求封装及直接引用；实际按钮、权限和响应行为由页面测试验证。 |
 | `GET /api/v1/knowledge/{asset_id}` | 静态调用已接入 | `src/api/knowledge.ts#fetchKnowledgeDetail` → `src/components/KnowledgeMetadataEditor.tsx`、`src/pages/controllers/KnowledgeDetail/useKnowledgeDetail.tsx`、`src/pages/controllers/KnowledgeList/useKnowledgeList.tsx`、`src/routing/SafeNavigation.tsx` | 已找到请求封装及直接引用；实际按钮、权限和响应行为由页面测试验证。 |
 | `POST /api/v1/knowledge/{asset_id}/delete` | 静态调用已接入 | `src/api/knowledge.ts#deleteKnowledgeAsset` → `src/pages/MyKnowledgePage.tsx`、`src/pages/ProjectKnowledgePage.tsx`、`src/pages/controllers/KnowledgeDetail/useKnowledgeDetail.tsx` | 已找到请求封装及直接引用；实际按钮、权限和响应行为由页面测试验证。 |

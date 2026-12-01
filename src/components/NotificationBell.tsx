@@ -283,32 +283,36 @@ export default function NotificationBell() {
         }
       >
         <div className="inbox-tools">
-          <button
-            disabled={mutating || !data}
-            onClick={() =>
-              snapshot.current &&
-              void mutate({
-                action: "read",
-                all_matching: true,
-                filters: { view: "inbox" },
-                snapshot_at: snapshot.current,
-              })
-            }
-          >
-            <CheckCheck size={15} />
-            全部已读
-          </button>
-          <button
-            disabled={mutating || !data}
-            onClick={() => {
-              setCleanup(true);
-              setCleanupSnapshot(snapshot.current);
-              setConfirmation(undefined);
-            }}
-          >
-            <Trash2 size={15} />
-            清理历史
-          </button>
+          {unread > 0 && (
+            <button
+              disabled={mutating || !data}
+              onClick={() =>
+                snapshot.current &&
+                void mutate({
+                  action: "read",
+                  all_matching: true,
+                  filters: { view: "inbox" },
+                  snapshot_at: snapshot.current,
+                })
+              }
+            >
+              <CheckCheck size={15} />
+              全部已读
+            </button>
+          )}
+          {Boolean(items.length) && (
+            <button
+              disabled={mutating || !data}
+              onClick={() => {
+                setCleanup(true);
+                setCleanupSnapshot(snapshot.current);
+                setConfirmation(undefined);
+              }}
+            >
+              <Trash2 size={15} />
+              清理历史
+            </button>
+          )}
           <button aria-label="通知设置" onClick={() => setSettings(!settings)}>
             <Settings2 size={16} />
           </button>
@@ -442,71 +446,73 @@ export default function NotificationBell() {
             有 {unseen} 组新提醒，点击查看
           </button>
         )}
-        <div className="inbox-selection">
-          <label>
-            <input
-              type="checkbox"
-              aria-label="选择当前已加载消息"
-              checked={items.length > 0 && (all || selected.length === items.length)}
-              disabled={!items.length || mutating}
-              onChange={(e) => {
-                setAll(false);
-                setSelected(e.target.checked ? items.map((row) => row.id) : []);
-              }}
-            />
-            已选 {selectedCount} 组
-          </label>
-          {!all && items.length > 0 && (
-            <button
-              disabled={mutating}
-              onClick={() => {
-                setAll(true);
-                setSelected([]);
-              }}
-            >
-              选择全部 {data?.total ?? 0} 组（跨页）
-            </button>
-          )}
-          {selectedCount > 0 && (
-            <>
+        {items.length > 0 && (
+          <div className="inbox-selection">
+            <label>
+              <input
+                type="checkbox"
+                aria-label="选择当前已加载消息"
+                checked={items.length > 0 && (all || selected.length === items.length)}
+                disabled={!items.length || mutating}
+                onChange={(e) => {
+                  setAll(false);
+                  setSelected(e.target.checked ? items.map((row) => row.id) : []);
+                }}
+              />
+              已选 {selectedCount} 组
+            </label>
+            {!all && items.length > 0 && (
               <button
                 disabled={mutating}
                 onClick={() => {
+                  setAll(true);
                   setSelected([]);
-                  setAll(false);
                 }}
               >
-                取消选择
+                选择全部 {data?.total ?? 0} 组（跨页）
               </button>
-              {bulkActions.map((name) => (
+            )}
+            {selectedCount > 0 && (
+              <>
                 <button
-                  key={name}
-                  className="inbox-bulk-action"
                   disabled={mutating}
-                  onClick={() => action(name)}
+                  onClick={() => {
+                    setSelected([]);
+                    setAll(false);
+                  }}
                 >
-                  {ACTIONS[name]}
+                  取消选择
                 </button>
-              ))}
-            </>
-          )}
-          {filters.view !== "trash" && filters.view !== "archived" && (
-            <button
-              disabled={mutating || !snapshot.current}
-              onClick={() =>
-                snapshot.current &&
-                void mutate({
-                  action: "archive",
-                  all_matching: true,
-                  filters: { ...filters, read_only: true },
-                  snapshot_at: snapshot.current,
-                })
-              }
-            >
-              归档已读（跨页）
-            </button>
-          )}
-        </div>
+                {bulkActions.map((name) => (
+                  <button
+                    key={name}
+                    className="inbox-bulk-action"
+                    disabled={mutating}
+                    onClick={() => action(name)}
+                  >
+                    {ACTIONS[name]}
+                  </button>
+                ))}
+              </>
+            )}
+            {filters.view !== "trash" && filters.view !== "archived" && (
+              <button
+                disabled={mutating || !snapshot.current}
+                onClick={() =>
+                  snapshot.current &&
+                  void mutate({
+                    action: "archive",
+                    all_matching: true,
+                    filters: { ...filters, read_only: true },
+                    snapshot_at: snapshot.current,
+                  })
+                }
+              >
+                归档已读（跨页）
+              </button>
+            )}
+          </div>
+        )}
         {busy && !items.length ? (
           <p role="status">正在加载通知…</p>
         ) : !items.length ? (

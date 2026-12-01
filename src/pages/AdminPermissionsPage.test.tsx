@@ -152,6 +152,8 @@ describe("AdminPermissionsPage", () => {
     );
     render(<AdminPermissionsPage />);
     fireEvent.click(await screen.findByRole("button", { name: "编辑" }));
+    expect(fetchAgentRegistry).not.toHaveBeenCalled();
+    expect(screen.queryByRole("heading", { name: "外部助手白名单" })).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("原文访问有效期数值"), { target: { value: "9" } });
     fireEvent.click(screen.getByRole("button", { name: "保存" }));
     expect(await screen.findByText("规则保存失败，请重试。")).toBeInTheDocument();

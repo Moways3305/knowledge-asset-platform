@@ -461,6 +461,18 @@ async def test_maintenance_list_is_scoped_and_admin_cannot_read(client):
     ids = {row["asset_id"] for row in response.json()["items"]}
     assert str(KA_COMPANY_L2) not in ids and str(KA_PROJECT_ALPHA) not in ids
     assert str(KA_PERSONAL) in ids
+    for kind, scope, count in [
+        ("review", "personal", 1),
+        ("corrections", "personal", 0),
+        ("review", "company", 0),
+    ]:
+        response = await client.get(
+            "/api/v1/knowledge-maintenance",
+            headers=headers(USER_CONSULTANT),
+            params={"page_size": 1, "kind": kind, "scope": scope},
+        )
+        assert response.status_code == 200
+        assert response.json()["total"] == count
     response = await client.get("/api/v1/knowledge-maintenance", headers=headers(USER_ADMIN_ONLY))
     assert response.status_code == 403
 

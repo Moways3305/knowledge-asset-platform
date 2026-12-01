@@ -10,6 +10,7 @@ import { ingestFailureLabel } from "./model";
 function FailureRows({ items }: { items: AdminIngestItemDTO[] }) {
   return (
     <div className="ao84-ingest-failures" aria-label="入库失败恢复建议">
+      {items.length > 0 && <p>恢复建议：由创建人在上传队列中重试或移除失败项。</p>}
       {items.map((item) => {
         const updatedAt = item.updated_at ?? item.created_at;
         return (
@@ -17,7 +18,6 @@ function FailureRows({ items }: { items: AdminIngestItemDTO[] }) {
             <span>失败入库项 · 更新于 {updatedAt ? formatBeijingTime(updatedAt) : "未记录"}</span>
             <strong>{ingestFailureLabel(item.error_type)}</strong>
             <span>{item.error_message ?? "文件内容无法完成处理"}</span>
-            <span>恢复建议：由创建人在上传队列中重试或移除失败项。</span>
           </div>
         );
       })}

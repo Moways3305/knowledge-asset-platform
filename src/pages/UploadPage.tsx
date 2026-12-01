@@ -268,7 +268,8 @@ export default function UploadPage() {
             </Link>
           }
           status={
-            !historyOpen && (
+            !historyOpen &&
+            (confirmationOpen || taskId) && (
               <StatusBadge
                 tone={confirmationOpen ? "warning" : taskId ? "info" : "neutral"}
                 label={confirmationOpen ? "待确认入库信息" : taskId ? "资料处理中" : "尚未开始"}

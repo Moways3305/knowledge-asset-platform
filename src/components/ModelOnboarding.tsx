@@ -63,11 +63,13 @@ const safeError = (error: unknown) => {
 export default function ModelOnboarding({
   managementRef,
   onInventory,
+  onInventoryState,
   onChanged,
   refreshSignal,
   canEdit,
 }: {
   managementRef: Ref<ModelOnboardingHandle>;
+  onInventoryState?: (state: "loading" | "ready" | "error") => void;
   onInventory: (inventory: RegistryInventory) => void;
   onChanged: () => void | Promise<void>;
   refreshSignal: number;
@@ -96,20 +98,31 @@ export default function ModelOnboarding({
   const [urls, setUrls] = useState({ chat: "", embedding: "", rerank: "" });
   const [rerankProtocol, setRerankProtocol] = useState<"rerank" | "dashscope">("rerank");
   const [returnToModel, setReturnToModel] = useState(false);
+  const inventorySequence = useRef(0);
   const load = useCallback(async () => {
+    const request = ++inventorySequence.current;
+    onInventoryState?.("loading");
     try {
       const [next, catalog] = await Promise.all([fetchRegistry(), fetchProviderCatalog()]);
+      if (request !== inventorySequence.current) return;
       setInventory(next);
       setProviders(catalog.providers);
       onInventory(next);
+      onInventoryState?.("ready");
       setLoaded(true);
     } catch (e) {
+      if (request !== inventorySequence.current) return;
+      onInventoryState?.("error");
       setLoaded(false);
       setError(safeError(e));
     }
-  }, [onInventory]);
+  }, [onInventory, onInventoryState]);
   useEffect(() => {
     void load();
+    const request = inventorySequence.current;
+    return () => {
+      if (inventorySequence.current === request) inventorySequence.current = request + 1;
+    };
   }, [load, refreshSignal]);
   const openModel = (model: RegistryModel | null) => {
     setEditing(model);

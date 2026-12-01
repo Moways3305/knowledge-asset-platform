@@ -360,3 +360,19 @@
     flex: 0 0 auto;
   }
 }
+
+.audit-group-scope {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--color-border);
+}
+.audit-group-scope span {
+  color: var(--color-text-secondary);
+  font-size: 13px;
+}
+.audit-group-scope button {
+  margin-left: auto;
+}

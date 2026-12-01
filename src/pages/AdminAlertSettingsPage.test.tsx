@@ -93,7 +93,7 @@ describe("AdminAlertSettingsPage", () => {
       expect(updateAlertRule).not.toHaveBeenCalled();
       expect(screen.queryByLabelText("连续登录失败阈值")).not.toBeInTheDocument();
       expect(status).toBeEnabled();
-      expect(screen.getByText(unit)).toBeInTheDocument();
+      expect(screen.getByText(unit === "versions" ? "个版本" : "分钟")).toBeInTheDocument();
       fireEvent.click(screen.getByRole("button", { name: "编辑连续登录失败阈值" }));
       expect(screen.getByLabelText("连续登录失败阈值")).toHaveValue(threshold);
     },

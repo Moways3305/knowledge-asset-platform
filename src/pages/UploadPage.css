@@ -2264,3 +2264,15 @@
     grid-column: 2;
   }
 }
+
+.my-uploads-filter-toggle {
+  display: none;
+}
+@media (max-width: 720px) {
+  .my-uploads .my-uploads-filter-toggle {
+    display: inline-flex;
+  }
+  .my-uploads .my-uploads-filters:not(.is-open) {
+    display: none;
+  }
+}

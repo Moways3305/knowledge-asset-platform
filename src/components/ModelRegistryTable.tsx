@@ -51,6 +51,7 @@ export default function ModelRegistryTable({
   externalState,
   knowledgeState,
   canEdit,
+  incomplete = false,
   loading,
   onExternalAction,
   onKnowledgeAction,
@@ -65,6 +66,7 @@ export default function ModelRegistryTable({
   knowledgeState: ModelManagementState;
   canEdit: boolean;
   loading: boolean;
+  incomplete?: boolean;
   onExternalAction: (action: Action, model: ModelConnectionDTO) => void;
   onKnowledgeAction: (action: Action, model: ModelDTO) => void;
 }) {
@@ -136,7 +138,11 @@ export default function ModelRegistryTable({
           <option value="pending">待接入或更新</option>
         </select>
         <span className="model-registry-count">
-          {loading ? "正在同步…" : `${rows.length + registeredRows.length} 个模型`}
+          {loading
+            ? "正在同步…"
+            : incomplete
+              ? "部分清单未加载"
+              : `${rows.length + registeredRows.length} 个模型`}
         </span>
       </div>
       <div
@@ -382,12 +388,14 @@ export default function ModelRegistryTable({
                   <strong>
                     {loading
                       ? "正在读取模型…"
-                      : all.length + registeredModels.length
-                        ? "没有匹配的模型"
-                        : "尚未接入模型"}
+                      : incomplete
+                        ? "模型清单未完整加载"
+                        : all.length + registeredModels.length
+                          ? "没有匹配的模型"
+                          : "尚未接入模型"}
                   </strong>
                   <span>
-                    {loading
+                    {loading || incomplete
                       ? ""
                       : all.length + registeredModels.length
                         ? "调整搜索词或筛选条件后重试。"

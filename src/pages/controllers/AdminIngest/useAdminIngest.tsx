@@ -3,6 +3,7 @@ import { useLocation, useSearchParams } from "react-router-dom";
 import {
   detectIndexSubmissionInterruptions,
   fetchIndexingHealth,
+  fetchIndexingJobPage,
   fetchIndexingJobs,
   fetchLLMUsage,
   fetchOpsIndexing,
@@ -76,7 +77,9 @@ export function useAdminIngest() {
   const [timeoutRecoveryBusy, setTimeoutRecoveryBusy] = useState(false);
   const [timeoutRecoveryError, setTimeoutRecoveryError] = useState<string | null>(null);
   const [recoveryListBusy, setRecoveryListBusy] = useState(false);
-  const [workspace, setWorkspace] = useState<"recovery" | "jobs" | "runtime">("recovery");
+  const [workspace, setWorkspace] = useState<"recovery" | "jobs" | "runtime">(
+    params.get("view") === "jobs" ? "jobs" : "recovery",
+  );
   useEffect(() => {
     let current = true;
     setSelectedJob(null);
@@ -614,15 +617,44 @@ export function useAdminIngest() {
     ? formatBeijingTime(opsIndex.last_reconcile.observed_at)
     : "—";
 
-  const filteredJobs = opsJobs.filter(
-    (job) =>
-      (jobTypeFilter === "all" || job.operation_type === jobTypeFilter) &&
-      (jobStatusFilter === "all" || job.status === jobStatusFilter) &&
-      (!jobDateFilter ||
-        (job.requested_at && formatBeijingTime(job.requested_at).slice(0, 10) === jobDateFilter)),
-  );
-  const jobPageCount = Math.max(1, Math.ceil(filteredJobs.length / 10));
-  const currentJobPage = Math.min(jobPage, jobPageCount);
+  const [jobHistory, setJobHistory] = useState({ items: [] as IndexingJobSummaryDTO[], total: 0 });
+  const [historyState, setHistoryState] = useState<LoadState>("loading");
+  const loadedHistory = useRef("");
+  const [historyRetry, setHistoryRetry] = useState(0);
+  useEffect(() => {
+    if (workspace !== "jobs") return;
+    let current = true;
+    const queryKey = JSON.stringify([jobPage, jobTypeFilter, jobStatusFilter, jobDateFilter]);
+    if (loadedHistory.current !== queryKey) {
+      setHistoryState("loading");
+      setJobHistory({ items: [], total: 0 });
+    }
+    void fetchIndexingJobPage(jobPage, jobTypeFilter, jobStatusFilter, jobDateFilter).then(
+      (response) => {
+        if (!current) return;
+        const last = Math.max(1, Math.ceil(response.total / 10));
+        if (jobPage > last) {
+          setJobPage(last);
+          return;
+        }
+        loadedHistory.current = queryKey;
+        setJobHistory(response);
+        setHistoryState("ready");
+      },
+      (error: unknown) => {
+        if (!current) return;
+        if (error instanceof ApiError && [401, 403].includes(error.status)) {
+          setJobHistory({ items: [], total: 0 });
+          setSelectedJob(null);
+          loadedHistory.current = "";
+        }
+        setHistoryState("error");
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [workspace, jobPage, jobTypeFilter, jobStatusFilter, jobDateFilter, historyRetry, opsJobs]);
 
   const showRuntimeDetails = () => setWorkspace("runtime");
 
@@ -702,10 +734,12 @@ export function useAdminIngest() {
     opsJobs,
     jobsState,
     loadOpsJobs,
-    filteredJobs,
-    currentJobPage,
+    jobHistory,
+    historyState,
+    retryHistory: () => setHistoryRetry((n) => n + 1),
+    currentJobPage: jobPage,
     setSelectedJob,
-    jobPageCount,
+    jobPageCount: Math.max(1, Math.ceil(jobHistory.total / 10)),
     health,
     healthState,
     healthCards,

@@ -25,6 +25,7 @@ export function fetchReview(reviewId: string): Promise<ReviewDetailDTO> {
 export async function fetchReviews(
   params: {
     queue?: "open" | "completed";
+    projectId?: string;
     reviewType?: string;
     status?: string;
     page?: number;
@@ -37,6 +38,7 @@ export async function fetchReviews(
 export async function fetchReviewPage(
   params: {
     queue?: "open" | "completed";
+    projectId?: string;
     reviewType?: string;
     status?: string;
     page?: number;
@@ -44,6 +46,7 @@ export async function fetchReviewPage(
   } = {},
 ): Promise<ReviewListResponseDTO> {
   const qs = new URLSearchParams();
+  if (params.projectId) qs.set("project_id", params.projectId);
   if (params.queue) qs.set("queue", params.queue);
   if (params.reviewType) qs.set("review_type", params.reviewType);
   if (params.status) qs.set("status", params.status);

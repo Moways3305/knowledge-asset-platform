@@ -692,20 +692,102 @@
     height: auto !important;
     min-height: 96px;
   }
-  .pk-table td:nth-child(3)::before {
-    content: "所属区域：";
+  .pk-table td[data-label]::before {
+    content: attr(data-label);
     color: var(--color-text-secondary);
   }
-  .pk-table td:nth-child(4)::before {
-    content: "保密级别：";
-    color: var(--color-text-secondary);
+}
+
+.pk-secondary-actions {
+  display: contents;
+}
+.pk-header-actions .pk-tools-toggle {
+  display: none;
+}
+@media (max-width: 760px) {
+  .pk-header-actions {
+    align-items: center;
+    justify-content: flex-start;
   }
-  .pk-table td:nth-child(5)::before {
-    content: "状态：";
-    color: var(--color-text-secondary);
+  .pk-header-actions .pk-tools-toggle {
+    display: inline-flex;
   }
-  .pk-table td:nth-child(6)::before {
-    content: "最后更新：";
-    color: var(--color-text-secondary);
+  .pk-secondary-actions:not(.is-open) {
+    display: none;
+  }
+  .pk-page .pk-filter-form .product-filter-bar {
+    gap: 8px;
+    padding: 10px;
+  }
+  .pk-page .pk-filter-form .pk-more-filters:not([open]) {
+    min-width: 58px;
+    flex: 0 0 auto;
+  }
+
+  .workspace-shell .pk-page .pk-filter-form {
+    margin-bottom: 0;
+    padding-inline: 12px;
+  }
+  .workspace-shell .pk-page .pk-filter-form .product-filter-bar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: start;
+    padding-inline: 0;
+  }
+  .workspace-shell .pk-page .pk-filter-form :is(.product-filter-fields, .product-filter-actions) {
+    display: contents;
+  }
+  .pk-filter-form .pk-keyword-field {
+    grid-column: 1;
+  }
+  .pk-filter-form .product-filter-actions button {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .pk-filter-form .pk-more-filters {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  .pk-filter-form .pk-more-filters[open] {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .pk-filter-form .pk-result-total {
+    grid-column: 1 / -1;
+    order: 2;
+  }
+  .workspace-shell .pk-page table.pk-table.product-data-table tbody > tr {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px 16px;
+    padding: 12px;
+  }
+  .workspace-shell .pk-page table.pk-table.product-data-table td[data-column="title"] {
+    grid-row: 1;
+    grid-column: 1;
+    align-self: center;
+  }
+  .workspace-shell .pk-page table.pk-table.product-data-table td[data-column="select"] {
+    grid-row: 1;
+    grid-column: 2;
+    justify-self: end;
+  }
+  .workspace-shell .pk-page table.pk-table.product-data-table td[data-column="actions"] {
+    grid-column: 1 / -1;
+  }
+  .workspace-shell .pk-page table.pk-table.product-data-table td[data-column="updated"] {
+    grid-column: 1 / -1;
+  }
+  .workspace-shell .pk-page table.pk-table.product-data-table td[data-label]::before {
+    display: inline;
+    margin-right: 6px;
+  }
+  .workspace-shell
+    .pk-page
+    table.pk-table.product-data-table
+    td:is([data-column="title"], [data-column="actions"])::before {
+    display: none;
+  }
+  .workspace-shell .pk-page table.pk-table.product-data-table thead:has(th:first-child input) {
+    display: block;
   }
 }

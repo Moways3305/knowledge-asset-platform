@@ -63,7 +63,9 @@ describe("original authorization management", () => {
       "/original-access/grants?status=active&page=2",
     );
     fireEvent.click(screen.getByRole("link", { name: "返回授权记录" }));
-    await waitFor(() => expect(fetchOriginalAccessGrants).toHaveBeenLastCalledWith("active", 20));
+    await waitFor(() =>
+      expect(fetchOriginalAccessGrants).toHaveBeenLastCalledWith("active", 20, undefined),
+    );
     expect(screen.getByRole("combobox", { name: "授权状态" })).toHaveValue("active");
   });
   beforeEach(() => {
@@ -85,7 +87,7 @@ describe("original authorization management", () => {
     );
     expect(screen.getByText("验收申请人")).toBeVisible();
     expect(document.body.textContent).not.toMatch(/secret-|original_access/);
-    expect(fetchOriginalAccessGrants).toHaveBeenCalledWith("", 0);
+    expect(fetchOriginalAccessGrants).toHaveBeenCalledWith("", 0, undefined);
   });
 
   it("does not offer revocation when the server denies it or status is terminal", async () => {
@@ -209,11 +211,13 @@ describe("original authorization management", () => {
     mount();
     await screen.findByText("验收资料");
     fireEvent.click(screen.getByRole("button", { name: "下一页" }));
-    await waitFor(() => expect(fetchOriginalAccessGrants).toHaveBeenCalledWith("", 20));
+    await waitFor(() => expect(fetchOriginalAccessGrants).toHaveBeenCalledWith("", 20, undefined));
     fireEvent.change(screen.getByRole("combobox", { name: "授权状态" }), {
       target: { value: "revoked" },
     });
-    await waitFor(() => expect(fetchOriginalAccessGrants).toHaveBeenCalledWith("revoked", 0));
+    await waitFor(() =>
+      expect(fetchOriginalAccessGrants).toHaveBeenCalledWith("revoked", 0, undefined),
+    );
   });
 
   it("fails closed and does not expose backend diagnostics", async () => {

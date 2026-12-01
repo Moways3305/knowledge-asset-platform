@@ -40,6 +40,8 @@ async def query_audit(
     trace_id: str | None = Query(default=None),
     date_from: datetime | None = Query(default=None),
     date_to: datetime | None = Query(default=None),
+    group_ingest: bool = False,
+    failure_stage: str | None = Query(None, max_length=32),
     record_window: LogWindow | None = Query(
         default=None, description="按事件发生时间筛选。recent 为近 7 天，archived 为更早的记录。"
     ),
@@ -62,6 +64,8 @@ async def query_audit(
         date_from=date_from,
         date_to=date_to,
         record_window=record_window,
+        group_ingest=group_ingest,
+        failure_stage=failure_stage,
         page=page,
         page_size=page_size,
         sort_order=sort_order,

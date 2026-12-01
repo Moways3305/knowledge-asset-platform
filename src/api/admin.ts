@@ -102,6 +102,20 @@ export async function fetchIndexingJobs(jobId?: string): Promise<IndexingJobList
   );
 }
 
+export function fetchIndexingJobPage(
+  page: number,
+  operation: string,
+  status: string,
+  date: string,
+  pageSize = 10,
+) {
+  const query = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
+  if (operation !== "all") query.set("operation_type", operation);
+  if (status !== "all") query.set("status", status);
+  if (date) query.set("requested_date", date);
+  return apiGet<IndexingJobListResponseDTO>(`/admin/ops/indexing/jobs?${query}`);
+}
+
 export async function fetchIndexingHealth(windowHours = 24): Promise<IndexingHealthDTO> {
   return apiGet<IndexingHealthDTO>(
     `/admin/ops/indexing/health?window_hours=${encodeURIComponent(windowHours)}`,
@@ -255,6 +269,8 @@ export async function fetchAudit(
   params: {
     logType?: string;
     recordWindow?: LogWindow;
+    groupIngest?: boolean;
+    failureStage?: string;
     action?: string;
     severity?: string;
     isProcessed?: boolean;
@@ -264,6 +280,8 @@ export async function fetchAudit(
   } = {},
 ): Promise<AuditListResponseDTO> {
   const qs = new URLSearchParams();
+  if (params.groupIngest) qs.set("group_ingest", "true");
+  if (params.failureStage) qs.set("failure_stage", params.failureStage);
   if (params.logType) qs.set("log_type", params.logType);
   if (params.recordWindow) qs.set("record_window", params.recordWindow);
   if (params.action) qs.set("action", params.action);

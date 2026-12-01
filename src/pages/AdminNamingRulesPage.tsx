@@ -87,6 +87,28 @@ export default function AdminNamingRulesPage() {
   }, []);
 
   const config = center?.draft.config;
+  const publishedDirectories = new Map(
+    (center?.published.config.directories ?? []).map((item) => [item.directory_key, item]),
+  );
+  const draftDirectories = config?.directories ?? [];
+  const changes: string[] = [];
+  for (const item of draftDirectories) {
+    const prior = publishedDirectories.get(item.directory_key);
+    if (!prior) changes.push(`新增「${item.display_name}」`);
+    else {
+      if (prior.display_name !== item.display_name)
+        changes.push(`「${prior.display_name}」改名为「${item.display_name}」`);
+      if (prior.default_confidentiality !== item.default_confidentiality)
+        changes.push(
+          `「${item.display_name}」默认密级由 ${prior.default_confidentiality ?? "未设置"} 改为 ${item.default_confidentiality ?? "未设置"}`,
+        );
+      if (prior.enabled !== item.enabled)
+        changes.push(`${item.enabled ? "启用" : "停用"}「${item.display_name}」`);
+    }
+    publishedDirectories.delete(item.directory_key);
+  }
+  for (const removed of publishedDirectories.values())
+    changes.push(`移除「${removed.display_name}」`);
   const companyParents = (config?.directories ?? []).filter(
     (item) => item.scope === "company" && !item.parent_key && item.enabled,
   );
@@ -544,6 +566,16 @@ export default function AdminNamingRulesPage() {
               </div>
             </section>
 
+            {changes.length > 0 && (
+              <details>
+                <summary>目录名称、启用状态与默认密级变更（{changes.length}）</summary>
+                <ul>
+                  {changes.map((change, index) => (
+                    <li key={index}>{change}</li>
+                  ))}
+                </ul>
+              </details>
+            )}
             <FormActions
               description={hasUnsavedChanges ? "当前有未保存的目录修改" : "发布只使用已保存的草稿"}
             >

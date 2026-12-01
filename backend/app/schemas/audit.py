@@ -14,7 +14,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class AuditEventOut(BaseModel):
@@ -43,8 +43,15 @@ class AuditEventOut(BaseModel):
     extra: dict | None = None
 
 
+class IngestFailureGroup(BaseModel):
+    stage: str
+    count: int
+    latest_at: datetime
+
+
 class AuditListResponse(BaseModel):
     items: list[AuditEventOut]
+    failure_groups: list[IngestFailureGroup] = Field(default_factory=list)
     total: int
     page: int
     page_size: int

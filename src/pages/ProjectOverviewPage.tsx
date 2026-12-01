@@ -14,7 +14,6 @@ import {
   ArrowRight,
   FileCheck,
   KeyRound,
-  LibraryBig,
   Settings2,
 } from "lucide-react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -189,7 +188,7 @@ function ProjectWorkspace({
     if (view !== "qa")
       setConversation((current) => (current.status === "asking" ? { status: "idle" } : current));
     return () => {
-      ++qaRequest.current;
+      qaRequest.current += 1;
       qaAbort.current?.abort();
       qaAbort.current = null;
     };
@@ -385,27 +384,6 @@ function ProjectWorkspace({
                   </div>
                 </dl>
               </PageSection>
-
-              <nav className="project-work-shortcuts" aria-label="项目常用操作">
-                {overview.capabilities.can_view_knowledge && (
-                  <Link to={`/project/${encodeURIComponent(projectId)}/knowledge`}>
-                    <LibraryBig size={18} />
-                    <span>
-                      <strong>浏览项目资料</strong>
-                      <small>查找过程资料与已验证资产</small>
-                    </span>
-                    <ArrowRight size={16} />
-                  </Link>
-                )}
-                <Link to={`/project/${encodeURIComponent(projectId)}?view=qa`}>
-                  <Bot size={18} />
-                  <span>
-                    <strong>向项目提问</strong>
-                    <small>围绕本项目知识查询与核对依据</small>
-                  </span>
-                  <ArrowRight size={16} />
-                </Link>
-              </nav>
 
               {overview.capabilities.can_view_knowledge && (
                 <PageSection
@@ -608,7 +586,7 @@ function ProjectWorkspace({
                     onKeyDown={(event) => {
                       if (
                         event.key === "Enter" &&
-                        (event.ctrlKey || event.metaKey) &&
+                        !event.shiftKey &&
                         !event.nativeEvent.isComposing
                       ) {
                         event.preventDefault();
@@ -644,7 +622,9 @@ function ProjectWorkspace({
                           ))}
                       </select>
                     </label>
-                    <span className="project78-keyboard-hint">Ctrl / ⌘ + Enter 提问</span>
+                    <span className="project78-keyboard-hint">
+                      {overview.project.name} · Enter 提问，Shift + Enter 换行
+                    </span>
                     <button
                       type="button"
                       className="project78-send"

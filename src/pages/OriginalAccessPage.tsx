@@ -625,6 +625,13 @@ export default function OriginalAccessPage() {
               {detail.reviewer_name && <p>审批人：{detail.reviewer_name}</p>}
               {detail.reviewed_at && <p>处理于 {formatBeijingTime(detail.reviewed_at)}</p>}
               {detail.review_note && <p>审批意见：{detail.review_note}</p>}
+              {detail.status === "approved" && detail.grant_status && (
+                <Link
+                  to={`/original-access/grants?request_id=${encodeURIComponent(detail.request_id)}`}
+                >
+                  查看这条授权记录
+                </Link>
+              )}
               {detail.grant_status && <p>{grantLabel[detail.grant_status] ?? "授权状态已变化"}</p>}
               {detail.grant_status === "active" && detail.grant_expires_at && (
                 <p>有效期至 {formatBeijingTime(detail.grant_expires_at)}</p>

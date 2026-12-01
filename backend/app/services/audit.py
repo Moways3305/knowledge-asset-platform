@@ -15,7 +15,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import denied as _denied  # noqa: F401
@@ -27,6 +27,7 @@ from app.schemas.audit import (
     AuditEventOut,
     AuditListResponse,
     AuditTraceResponse,
+    IngestFailureGroup,
     MarkProcessedResponse,
 )
 from app.schemas.enums import (
@@ -444,6 +445,8 @@ async def query_audit(
     date_from: datetime | None = None,
     date_to: datetime | None = None,
     record_window: LogWindow | None = None,
+    group_ingest: bool = False,
+    failure_stage: str | None = None,
     page: int = 1,
     page_size: int = 50,
     sort_order: str = "desc",
@@ -473,6 +476,33 @@ async def query_audit(
     if record_window:
         stmt = stmt.where(in_log_window(AuditEvent.created_at, record_window))
 
+    groups = []
+    if log_type == "exception" and (group_ingest or failure_stage is not None):
+        # Only expose known processing stages, including for admin metadata readers.
+        raw_stage = AuditEvent.extra["failure_stage"].as_string()
+        stage = case(
+            (raw_stage.in_(["ocr", "processing", "extraction", "content_generation"]), raw_stage),
+            else_="other",
+        )
+        failed = AuditEvent.action == AuditAction.ingest_failed.value
+        if failure_stage is not None:
+            stmt = stmt.where(failed, stage == failure_stage)
+        else:
+            count = func.count(AuditEvent.id)
+            latest = func.max(AuditEvent.created_at)
+            grouped = (
+                stmt.where(failed)
+                .with_only_columns(stage, count, latest)
+                .group_by(stage)
+                .having(count > 1)
+                .order_by(latest.desc(), stage)
+            )
+            groups = [
+                IngestFailureGroup(stage=key, count=n, latest_at=ts)
+                for key, n, ts in (await session.execute(grouped)).all()
+            ]
+            if groups:
+                stmt = stmt.where(or_(~failed, stage.notin_([item.stage for item in groups])))
     total = (await session.execute(stmt.with_only_columns(func.count(AuditEvent.id)))).scalar_one()
     page = max(page, 1)
     page_size = max(min(page_size, 200), 1)
@@ -487,6 +517,7 @@ async def query_audit(
     names = await _resolve_names(session, rows)
     return AuditListResponse(
         items=[_to_out(e, view, names) for e in rows],
+        failure_groups=groups,
         total=total,
         page=page,
         page_size=page_size,

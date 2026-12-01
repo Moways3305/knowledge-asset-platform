@@ -120,6 +120,7 @@ describe("HelpPage discovery and task articles", () => {
       expect(new Set(guide.sections.map((section) => section.id)).size).toBe(guide.sections.length);
       for (const id of guide.related) expect(ids.has(id), id).toBe(true);
     }
+    expect(searchHelp("原文")[0].title).toContain("原文");
     expect(searchHelp("mcp OAuth").map((guide) => guide.id)).toContain("integration");
   });
 });
