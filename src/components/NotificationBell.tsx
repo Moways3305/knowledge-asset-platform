@@ -313,11 +313,17 @@ export default function NotificationBell() {
               清理历史
             </button>
           )}
-          <button aria-label="通知设置" onClick={() => setSettings(!settings)}>
-            <Settings2 size={16} />
+          <button
+            aria-label="通知设置"
+            title="通知设置"
+            aria-expanded={settings}
+            onClick={() => setSettings(!settings)}
+          >
+            <Settings2 size={16} aria-hidden="true" />
           </button>
           <button
             aria-label="刷新通知"
+            title="刷新通知"
             disabled={busy || mutating}
             onClick={() => {
               setSelected([]);
@@ -325,7 +331,7 @@ export default function NotificationBell() {
               void load(false, true);
             }}
           >
-            <RefreshCw size={16} />
+            <RefreshCw size={16} aria-hidden="true" />
           </button>
         </div>
         {settings && <NotificationSettings onClose={() => setSettings(false)} />}

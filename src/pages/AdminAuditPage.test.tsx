@@ -76,8 +76,7 @@ describe("AdminAuditPage", () => {
         <AdminAuditPage />
       </MemoryRouter>,
     );
-    await screen.findByText("异常");
-    await waitFor(() => expect(fetchAudit).toHaveBeenCalled());
+    fireEvent.click(await screen.findByRole("button", { name: "展开详情" }));
     expect(screen.queryByRole("link", { name: "查看当前状态" })).not.toBeInTheDocument();
   });
   it("keeps the indexing job identity in an audit state link", async () => {
@@ -90,6 +89,12 @@ describe("AdminAuditPage", () => {
       <MemoryRouter>
         <AdminAuditPage />
       </MemoryRouter>,
+    );
+    expect(screen.queryByRole("link", { name: "查看当前状态" })).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "展开详情" }));
+    expect(screen.getByRole("button", { name: "收起详情" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
     );
     expect(await screen.findByRole("link", { name: "查看当前状态" })).toHaveAttribute(
       "href",

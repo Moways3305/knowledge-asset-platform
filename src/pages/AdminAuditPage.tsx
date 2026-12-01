@@ -1,7 +1,7 @@
 import { AuditTraceButton, AgentCallButton } from "../components/operations/ReadTools";
 import CollectionWorkspace from "../components/CollectionWorkspace";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
-import { ChevronDown, ChevronRight, RefreshCw, SlidersHorizontal } from "lucide-react";
+import { ChevronDown, ChevronRight, RefreshCw } from "lucide-react";
 import { fetchAudit, markAuditProcessed } from "../api/admin";
 import { ApiError } from "../api/http";
 import { Link } from "react-router-dom";
@@ -233,7 +233,6 @@ export default function AdminAuditPage() {
                     <div className="secops-toolbar-actions">
                       {activeTab === "exception" && (
                         <div className="secops-filters">
-                          <SlidersHorizontal size={14} aria-hidden="true" />
                           <LogWindowSelect
                             label="异常记录范围"
                             value={recordWindow}
@@ -331,7 +330,11 @@ export default function AdminAuditPage() {
                         <Fragment key={item.id}>
                           <tr
                             className={
-                              activeTab === "exception" && !item.is_processed ? "is-actionable" : ""
+                              activeTab === "exception" &&
+                              !item.is_processed &&
+                              (item.severity === "critical" || item.severity === "error")
+                                ? "is-actionable"
+                                : ""
                             }
                           >
                             <td data-label="时间" className="secops-time">
@@ -344,7 +347,9 @@ export default function AdminAuditPage() {
                               {activeTab === "login"
                                 ? (item.actor_name ?? "未知用户")
                                 : auditActionLabel(item.action)}
-                              {item.trace_id && <AuditTraceButton traceId={item.trace_id} />}
+                              {activeTab !== "exception" && item.trace_id && (
+                                <AuditTraceButton traceId={item.trace_id} />
+                              )}
                               {item.target_type === "agent_call" &&
                                 item.target_id &&
                                 view === "governance" && (
@@ -381,20 +386,16 @@ export default function AdminAuditPage() {
                             {activeTab === "exception" && (
                               <td data-label="操作">
                                 <div className="secops-row-actions">
-                                  {stateHref(item, view) && (
-                                    <Link className="secops-state-link" to={stateHref(item, view)!}>
-                                      {item.target_type === "ingest_task"
-                                        ? "查看入库管理"
-                                        : "查看当前状态"}
-                                    </Link>
-                                  )}
                                   <button
                                     className="btn-small secops-detail-toggle"
                                     onClick={() =>
                                       setExpandedId(expandedId === item.id ? null : item.id)
                                     }
                                     aria-expanded={expandedId === item.id}
-                                    aria-label="展开详情"
+                                    aria-label={expandedId === item.id ? "收起详情" : "展开详情"}
+                                    aria-controls={
+                                      expandedId === item.id ? `audit-detail-${item.id}` : undefined
+                                    }
                                   >
                                     {expandedId === item.id ? (
                                       <ChevronDown size={13} aria-hidden="true" />
@@ -423,7 +424,24 @@ export default function AdminAuditPage() {
                           {activeTab === "exception" && expandedId === item.id && (
                             <tr className="secops-detail-row">
                               <td colSpan={6}>
-                                <div className="secops-detail-grid">
+                                <div id={`audit-detail-${item.id}`} className="secops-detail-grid">
+                                  {(item.trace_id || stateHref(item, view)) && (
+                                    <div className="audit-detail-actions">
+                                      {item.trace_id && (
+                                        <AuditTraceButton traceId={item.trace_id} />
+                                      )}
+                                      {stateHref(item, view) && (
+                                        <Link
+                                          className="secops-state-link"
+                                          to={stateHref(item, view)!}
+                                        >
+                                          {item.target_type === "ingest_task"
+                                            ? "查看入库管理"
+                                            : "查看当前状态"}
+                                        </Link>
+                                      )}
+                                    </div>
+                                  )}
                                   {item.trace_id && (
                                     <div className="secops-detail-item">
                                       <span className="secops-detail-label">追踪 ID</span>

@@ -409,8 +409,7 @@
 .secops-pill.severity-error,
 .secops-pill.result-locked,
 .secops-pill.result-rate_limited,
-.secops-pill.notification-failed,
-.secops-pill.is-pending {
+.secops-pill.notification-failed {
   background: var(--color-danger-bg);
   border-color: transparent;
   color: var(--color-danger);
@@ -434,6 +433,7 @@
 }
 
 .secops-toggle {
+  min-height: var(--control-height-sm);
   background: var(--color-bg-muted);
   border: 1px solid var(--color-border);
   border-radius: 999px;
@@ -625,4 +625,23 @@ code.secops-detail-value {
     scroll-behavior: auto !important;
     transition: none !important;
   }
+}
+
+.audit-page .secops-pill.is-pending {
+  color: var(--color-text-secondary);
+  background: var(--color-bg-muted);
+  border-color: var(--color-border);
+}
+
+.audit-page .audit-detail-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+.audit-page .secops-detail-toggle {
+  border-color: transparent;
+  color: var(--color-text-secondary);
+  background: transparent;
 }

@@ -124,6 +124,7 @@ export default function AdminWeKnoraModelsPage() {
               onClick={refreshAll}
               disabled={loading || busy}
               aria-label="刷新连接状态"
+              title="刷新连接状态"
             >
               <RefreshCw size={14} aria-hidden="true" />
             </button>

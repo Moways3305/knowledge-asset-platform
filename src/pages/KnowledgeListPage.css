@@ -200,6 +200,7 @@
   overflow-wrap: anywhere;
 }
 .kbl-breadcrumbs button {
+  min-height: var(--control-height-sm);
   cursor: pointer;
 }
 .kbl-breadcrumbs button:hover {

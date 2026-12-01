@@ -95,7 +95,7 @@
 .workspace-shell .list-workspace :is(select, input:not([type="checkbox"])) {
   font: inherit;
   font-size: 14px;
-  min-height: 36px;
+  min-height: var(--control-height-toolbar);
   border: 1px solid var(--workspace-line);
   border-radius: 6px;
   padding: 6px 10px;
@@ -154,7 +154,7 @@
 .workspace-shell .list-workspace .cg-search button {
   border: 1px solid var(--workspace-line);
   border-radius: 6px;
-  min-height: 36px;
+  min-height: var(--control-height-toolbar);
   padding: 6px 12px;
   white-space: nowrap;
 }

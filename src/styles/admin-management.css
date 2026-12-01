@@ -59,13 +59,13 @@
   .workspace-shell
     .page-workspace.admin-control-page
     :is(.product-button, .btn-small, .btn-small-primary, .btn-small-danger, .secops-toggle) {
-    min-height: 40px;
+    min-height: var(--control-height);
   }
   .workspace-shell .ingest-workspace .ao84-text-action {
-    min-height: 40px;
+    min-height: var(--control-height);
   }
   .workspace-shell .naming-center .naming-migration-panel .product-button {
-    min-height: 40px;
+    min-height: var(--control-height);
   }
   .workspace-shell .naming-center .naming-migration-submit {
     margin-left: 0;
@@ -209,7 +209,7 @@
   }
   .workspace-shell .page-workspace.admin-control-page .secops-filters select {
     min-width: 0;
-    min-height: 40px;
+    min-height: var(--control-height);
     width: 100%;
   }
   .workspace-shell .page-workspace.admin-control-page :is(.gp-row-actions, .secops-row-actions) {
@@ -219,7 +219,7 @@
     .page-workspace.admin-control-page
     :is(.gp-row-actions, .secops-row-actions)
     button {
-    min-height: 40px;
+    min-height: var(--control-height);
     padding: 8px 14px;
     flex: 0 1 auto;
   }
@@ -332,7 +332,7 @@
 .workspace-shell .release-page.admin-control-page .release-tabs button {
   flex: 0 0 auto;
   white-space: nowrap;
-  min-height: 40px;
+  min-height: var(--control-height);
   padding: 10px 12px;
 }
 .workspace-shell .release-page.admin-control-page .release-empty {
@@ -375,4 +375,53 @@
 }
 .audit-group-scope button {
   margin-left: auto;
+}
+
+.workspace-shell .audit-page .secops-toolbar {
+  flex-wrap: wrap;
+}
+.workspace-shell .audit-page .secops-toolbar :is(.product-toolbar-end, .secops-toolbar-actions) {
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+}
+.workspace-shell .audit-page .secops-toolbar .secops-filters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(5.75rem, 1fr));
+  gap: 8px;
+}
+.workspace-shell .audit-page .secops-filters label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  white-space: nowrap;
+}
+.workspace-shell .audit-page .secops-toolbar :is(.secops-filters select, .btn-small) {
+  min-height: var(--control-height-toolbar);
+}
+.workspace-shell .audit-page .secops-filters select {
+  width: 100%;
+  min-width: 0;
+}
+@media (min-width: 861px) {
+  .workspace-shell .audit-page .secops-toolbar .secops-toolbar-actions {
+    align-items: flex-end;
+  }
+  .workspace-shell .audit-page .secops-count {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--control-height-toolbar);
+  }
+}
+@media (max-width: 860px) {
+  .workspace-shell .audit-page .secops-toolbar :is(.product-toolbar-end, .secops-toolbar-actions) {
+    width: 100%;
+  }
+  .workspace-shell .audit-page .secops-toolbar .secops-filters {
+    flex: 1 1 100%;
+    grid-template-columns: repeat(auto-fit, minmax(min(6rem, 100%), 1fr));
+  }
+  .workspace-shell .audit-page .secops-toolbar .secops-count {
+    margin-right: auto;
+  }
 }

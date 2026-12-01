@@ -246,3 +246,12 @@
     margin-bottom: 22px;
   }
 }
+
+@media (max-width: 700px), (pointer: coarse) {
+  .login-panel .login-reveal {
+    inset-block-start: 1px;
+    inset-inline-end: 1px;
+    width: 44px;
+    height: 44px;
+  }
+}

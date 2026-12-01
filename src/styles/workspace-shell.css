@@ -371,7 +371,7 @@
   margin: 0 0 12px;
 }
 .workspace-shell .kbl-page .kbl-library-nav > button {
-  min-height: 38px;
+  min-height: var(--control-height);
   padding: 8px 10px;
   border: 0;
   border-radius: 5px;

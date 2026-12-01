@@ -716,17 +716,9 @@ function ProjectKnowledgeWorkspace({
           <form className="pk-filter-form" onSubmit={submitKeyword}>
             <FilterBar
               ariaLabel="项目知识筛选"
-              actions={
-                <>
-                  <span className="pk-result-total">共 {result.total} 条</span>
-                  <button className="product-button is-primary is-small" type="submit">
-                    搜索
-                  </button>
-                </>
-              }
+              actions={<span className="pk-result-total">共 {result.total} 条</span>}
             >
               <div className="pk-keyword-field">
-                <Search size={16} aria-hidden="true" />
                 <label className="sr-only" htmlFor="project-knowledge-keyword">
                   关键词
                 </label>
@@ -736,8 +728,11 @@ function ProjectKnowledgeWorkspace({
                   onChange={(event) => setKeywordInput(event.target.value)}
                   placeholder="按标题或标签搜索"
                 />
+                <button type="submit" className="pk-submit-search" aria-label="搜索" title="搜索">
+                  <Search size={16} aria-hidden="true" />
+                </button>
               </div>
-              <details className="pk-more-filters">
+              <details className="pk-more-filters" data-active={filterCount > 0 || undefined}>
                 <summary>筛选{filterCount > 0 && `（${filterCount}）`}</summary>
                 <div className="pk-more-filter-panel">
                   <label className="pk-select-field" htmlFor="pk-filter-status">
