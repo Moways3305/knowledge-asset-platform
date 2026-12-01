@@ -756,6 +756,19 @@
 .ai-workspace .aw-activity[open] summary > svg {
   transform: rotate(90deg);
 }
+.ai-workspace .aw-activity summary > svg {
+  transition: transform 150ms var(--ease-out);
+}
+
+.ai-workspace .aw-result-arrived {
+  animation: aw-result-arrive 240ms var(--ease-out);
+}
+@keyframes aw-result-arrive {
+  from {
+    opacity: 0.25;
+    transform: translateY(5px);
+  }
+}
 .ai-workspace .aw-activity ol {
   list-style: none;
   display: grid;

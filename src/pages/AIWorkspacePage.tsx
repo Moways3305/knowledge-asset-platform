@@ -222,6 +222,8 @@ function Workspace() {
   const main = useRef<HTMLElement>(null);
   const navigationOpener = useRef<HTMLButtonElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
+  const previousTranscript = useRef<typeof state.detail>();
+  const newSession = useRef<string>();
   const editor = useRef<HTMLTextAreaElement>(null);
   const maintenanceHeading = useRef<HTMLHeadingElement>(null);
   const currentId = useRef(sessionId);
@@ -386,10 +388,27 @@ function Workspace() {
     setFollowLatest(position?.follow ?? true);
   }, [key, view]);
   useLayoutEffect(() => {
+    const detail = view === "chat" ? state.detail : undefined;
+    const previous = previousTranscript.current;
+    previousTranscript.current = detail;
+    if (!detail) return;
+    // A newly submitted session can finish before its first poll. Opening history stays quiet.
+    const firstReply = newSession.current === detail.session.id;
+    if (firstReply) newSession.current = undefined;
+    const sameSession = previous?.session.id === detail.session.id;
+    if (!firstReply && !sameSession) return;
+    const existing = new Set(
+      sameSession ? [...previous.messages, ...previous.artifacts].map((item) => item.id) : [],
+    );
+    for (const result of scroll.current?.querySelectorAll<HTMLElement>("[data-result-id]") ?? []) {
+      result.classList.toggle("aw-result-arrived", !existing.has(result.dataset.resultId ?? ""));
+    }
+  }, [state.detail, view]);
+  useLayoutEffect(() => {
     const element = scroll.current;
     if (element && (positions.current[key]?.follow ?? true))
       element.scrollTop = element.scrollHeight;
-  }, [state.detail?.messages.length, state.events.length, key]);
+  }, [state.detail?.messages.length, state.detail?.artifacts.length, state.events.length, key]);
 
   function protectConfiguration(action: () => void) {
     if (maintenanceDirtyRef.current) setPendingPanelNavigation(() => action);
@@ -547,6 +566,7 @@ function Workspace() {
       delete requests.current[submittedKey];
       positions.current[id] = { top: scroll.current?.scrollHeight ?? 0, follow: true };
       if (currentRoute.current === submittedRoute) {
+        if (!submittedId) newSession.current = id;
         const next = new URLSearchParams(params);
         next.set("session", id);
         if (agentKey) next.set("agent", agentKey);
@@ -963,7 +983,11 @@ function Workspace() {
                                 message.run_id === run.id && message.role === "assistant",
                             )
                             .map((message) => (
-                              <div className="aw-answer-content" key={message.id}>
+                              <div
+                                className="aw-answer-content"
+                                key={message.id}
+                                data-result-id={message.id}
+                              >
                                 <MarkdownView text={message.content} />
                               </div>
                             ))}
@@ -973,6 +997,7 @@ function Workspace() {
                               <button
                                 className="aw-artifact-link"
                                 key={item.id}
+                                data-result-id={item.id}
                                 onClick={() => openArtifact(item)}
                               >
                                 <FileText />

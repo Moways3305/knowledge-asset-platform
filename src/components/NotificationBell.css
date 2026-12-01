@@ -185,6 +185,28 @@
 .inbox-list article.is-unread {
   background: #f5f8ff;
 }
+.inbox-list article:has(> input:checked) {
+  background: #eaf1ff;
+  box-shadow: inset 3px 0 #3370ff;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .inbox-list article {
+    transition:
+      background-color 140ms ease-out,
+      box-shadow 140ms ease-out;
+  }
+  .inbox-events,
+  .inbox-new,
+  .inbox-selection .inbox-bulk-action {
+    animation: inbox-reveal 160ms var(--ease-out);
+  }
+}
+@keyframes inbox-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+}
 .inbox-list article > input {
   flex: 0 0 auto;
   margin-top: 5px;

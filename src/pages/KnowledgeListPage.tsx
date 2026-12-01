@@ -801,6 +801,9 @@ export default function KnowledgeListPage() {
                           columns={columns}
                           rows={result.items}
                           rowKey={(asset) => asset.id}
+                          rowClassName={(asset) =>
+                            asset.id === summaryAssetId ? "is-preview-source" : undefined
+                          }
                           loading={initialLoading}
                           loadingText="正在加载知识资产…"
                           emptyText={
@@ -857,6 +860,7 @@ export default function KnowledgeListPage() {
 
       <DetailDrawer
         open={summaryAssetId !== null}
+        className="kbl-summary-preview"
         title={summaryDetail?.title ?? "知识详情"}
         description={
           summaryDetail?.access.crossProjectSummary

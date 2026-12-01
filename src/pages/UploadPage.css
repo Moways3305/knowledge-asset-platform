@@ -120,6 +120,29 @@
   box-shadow: inset 0 0 0 1px rgba(31, 45, 117, 0.24);
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .upload77-page .upload77-dropzone {
+    transition: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .upload77-page .upload77-dropzone {
+    transition:
+      background-color 140ms ease-out,
+      border-color 140ms ease-out,
+      box-shadow 140ms ease-out;
+  }
+
+  .upload77-dropzone > svg {
+    transition: transform 180ms var(--ease-out);
+  }
+
+  .upload77-dropzone[data-dragging="true"] > svg {
+    transform: translateY(-4px);
+  }
+}
+
 .upload77-intake-feedback {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
