@@ -479,7 +479,12 @@ export default function NotificationBell() {
                 取消选择
               </button>
               {bulkActions.map((name) => (
-                <button key={name} disabled={mutating} onClick={() => action(name)}>
+                <button
+                  key={name}
+                  className="inbox-bulk-action"
+                  disabled={mutating}
+                  onClick={() => action(name)}
+                >
                   {ACTIONS[name]}
                 </button>
               ))}

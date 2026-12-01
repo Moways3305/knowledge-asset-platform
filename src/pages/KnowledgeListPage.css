@@ -666,6 +666,46 @@
   font-size: var(--text-body, 14px);
 }
 
+.experience-overlay.is-drawer:has(> .kbl-summary-preview) {
+  background: rgba(16, 30, 58, 0.18);
+  backdrop-filter: none;
+}
+
+.workspace-shell .kbl-page .kbl-table tbody tr.is-preview-source {
+  background: var(--color-bg-hover);
+  box-shadow: inset 3px 0 var(--color-primary);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .experience-overlay.is-drawer:has(> .kbl-summary-preview) {
+    animation-name: kbl-preview-scrim;
+  }
+
+  .workspace-shell .kbl-page .kbl-table tbody tr {
+    transition: box-shadow 180ms var(--ease-out);
+  }
+
+  .kbl-summary-preview.detail-drawer {
+    animation: kbl-preview-enter 230ms var(--ease-out);
+  }
+
+  .kbl-mobile-directory-toggle > svg:last-child {
+    transition: transform 150ms var(--ease-out);
+  }
+}
+
+@keyframes kbl-preview-enter {
+  from {
+    transform: translateX(12%);
+  }
+}
+
+@keyframes kbl-preview-scrim {
+  from {
+    background-color: transparent;
+  }
+}
+
 .kbl-summary-drawer {
   display: grid;
   gap: 18px;
