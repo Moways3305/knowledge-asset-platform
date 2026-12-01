@@ -143,6 +143,7 @@ async def test_recent_company_safe_fields(client, db_session):
     assert r.status_code == 200, r.text
     body = r.json()
     item = next(c for c in body["items"] if c["asset_id"] == str(KA_COMPANY_L2))
+    assert not item["can_view_original"]
     assert set(item.keys()) == {
         "asset_id",
         "title",
@@ -177,7 +178,7 @@ async def test_summary_returns_safe_summary(client, db_session):
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["asset_id"] == str(KA_COMPANY_L2)
-    assert body["access_layer"] in ("discovery", "summary", "original")
+    assert body["access_layer"] == "summary" and not body["can_view_original"]
     assert "summary" in body and "key_points" in body
     _no_leak(r.text)
 
@@ -391,6 +392,7 @@ async def test_content_denies_hidden_assets_and_missing_original_right(client, d
         headers=_bearer(consultant_token),
     )
     assert denied.status_code == 403
+    assert denied.json()["detail"]["denied_reason"] == "original_requires_request"
 
 
 async def test_summary_others_personal_not_discoverable(client, db_session):

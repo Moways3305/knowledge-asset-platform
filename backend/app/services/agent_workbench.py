@@ -143,16 +143,27 @@ def _active_asset_stmt():
     )
 
 
+def _content_channel(rule) -> AccessChannel:
+    return (
+        AccessChannel.bound_workbuddy
+        if gateway.is_self_service_workbuddy_rule(rule)
+        else AccessChannel.agent
+    )
+
+
 def _to_card(
     caller: CallerContext,
     asset: KnowledgeAsset,
     *,
     has_grant: bool,
     project_names: dict[uuid.UUID, str],
+    channel: AccessChannel,
     policy,
 ) -> WorkbenchKnowledgeCard:
     # 复用 knowledge 服务的三层 access_info（decide 收口）与安全摘要选择，保持口径单一来源。
-    access = knowledge_service._build_access_info(caller, asset, has_grant=has_grant, policy=policy)
+    access = knowledge_service._build_access_info(
+        caller, asset, has_grant=has_grant, policy=policy, channel=channel
+    )
     smap = knowledge_service._summary_map(asset)
     one_liner = (
         knowledge_service._select_summary_text(asset.confidentiality_level, smap)
@@ -182,10 +193,11 @@ async def _visible_cards(
     policy,
 ) -> list[WorkbenchKnowledgeCard]:
     """发现层放行 + token 天花板内的资产 → 安全卡片（按 updated_at 倒序）。"""
+    channel = _content_channel(rule)
     visible = [
         a
         for a in assets
-        if decide(caller, a, AccessLayer.discovery, policy=policy).allowed
+        if decide(caller, a, AccessLayer.discovery, channel=channel, policy=policy).allowed
         and gateway.asset_within_ceiling(rule, a)
     ]
     granted = await original_access_service.active_grant_asset_ids(
@@ -200,6 +212,7 @@ async def _visible_cards(
             a,
             has_grant=a.id in granted,
             project_names=project_names,
+            channel=channel,
             policy=policy,
         )
         for a in visible
@@ -498,7 +511,9 @@ async def get_knowledge_summary(
     trace_id: str | None = None,
 ) -> WorkbenchKnowledgeSummary:
     # 复用 knowledge.get_detail：不可发现 → 404（不泄露存在性）；summary 仅在放行时构建。
-    detail = await knowledge_service.get_detail(session, caller, asset_id)
+    detail = await knowledge_service.get_detail(
+        session, caller, asset_id, channel=_content_channel(rule)
+    )
     # token 天花板（KnowledgeDetailOut 暴露 confidentiality_level / ai_access_level，可直接判断）。
     if not gateway.asset_within_ceiling(rule, detail):
         raise _denied(404, "knowledge_asset_not_found", "知识资产不存在或不可见")
@@ -571,14 +586,12 @@ async def get_knowledge_content(
     if asset is None:
         raise not_found
     policy = await load_access_policy(session)
-    if not decide(caller, asset, AccessLayer.discovery, policy=policy).allowed:
+    channel = _content_channel(rule)
+    if not decide(caller, asset, AccessLayer.discovery, channel=channel, policy=policy).allowed:
         raise not_found
     if not gateway.asset_within_ceiling(rule, asset):
         raise not_found
     has_grant = await original_access_service.has_active_grant(session, caller.user_id, asset_id)
-    channel = (
-        AccessChannel.human if gateway.is_self_service_workbuddy_rule(rule) else AccessChannel.agent
-    )
     original = decide(
         caller,
         asset,

@@ -15,15 +15,16 @@ from app.models.identity import ProjectMember, User, UserCompanyRole
 from app.models.knowledge import KnowledgeAsset
 from app.models.original_access import AccessGrant
 from app.models.preview import PreviewCredential
-from app.seed.dev_seed import PROJECT_ALPHA, USER_BOSS, USER_CONSULTANT
+from app.seed.dev_seed import PROJECT_ALPHA, PROJECT_BETA, USER_BOSS, USER_CONSULTANT
 
 
 async def _prepare(client, session, change):
     asset_id = await _upload_confirm_personal(client, content=b"synthetic preview bytes")
     asset = await session.get(KnowledgeAsset, uuid.UUID(asset_id))
     grant_id = None
-    if change.startswith("grant_") or change == "classification":
-        asset.scope = "company"
+    if change.startswith("grant_"):
+        asset.scope = "project"
+        asset.project_id = PROJECT_BETA
         asset.confidentiality_level = "L3"
         asset.owner_user_id = USER_BOSS
         await session.commit()
@@ -41,6 +42,11 @@ async def _prepare(client, session, change):
         )
         assert approved.status_code == 200
         grant_id = approved.json()["grant"]["grant_id"]
+    elif change == "classification" or change in {"L1", "L2", "L3", "L4"}:
+        asset.scope = "company"
+        asset.confidentiality_level = "L3" if change == "classification" else change
+        asset.owner_user_id = USER_BOSS
+        await session.commit()
     elif change == "membership":
         asset.scope = "project"
         asset.project_id = PROJECT_ALPHA
@@ -126,8 +132,11 @@ async def test_old_preview_rechecks_live_access(client, db_session, change, endp
     assert "synthetic preview bytes" not in response.text
 
 
-async def test_live_grant_still_serves_bytes_without_document_server_session(client, db_session):
-    _, credential_id, token, _ = await _prepare(client, db_session, "grant_valid")
+@pytest.mark.parametrize("access", ["grant_valid", "L1", "L2", "L3", "L4"])
+async def test_company_reader_or_live_project_grant_can_read_original_file(
+    client, db_session, access
+):
+    _, credential_id, token, _ = await _prepare(client, db_session, access)
     response = await client.get(f"/api/v1/preview/{credential_id}/file", params={"ft": token})
     assert response.status_code == 200
     assert response.content == b"synthetic preview bytes"

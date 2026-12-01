@@ -27,10 +27,12 @@ from app.schemas.knowledge import (
 )
 from app.schemas.permission import (
     DEFAULT_POLICY,
+    AccessChannel,
     AccessLayer,
     CallerContext,
     DefaultAccessPolicy,
     DeniedReason,
+    EffectiveAccessSource,
 )
 from app.services import (
     error_catalog,
@@ -119,11 +121,33 @@ def _build_access_info(
     pending_request: bool = False,
     index_status: str | None = None,
     policy: DefaultAccessPolicy = DEFAULT_POLICY,
+    channel: AccessChannel = AccessChannel.human,
 ) -> AccessInfoOut:
     """基于权限服务的三层决策构建 access_info。"""
-    o = decide(caller, asset, AccessLayer.original, has_original_grant=has_grant, policy=policy)
-    d = decide(caller, asset, AccessLayer.discovery, has_original_grant=has_grant, policy=policy)
-    s = decide(caller, asset, AccessLayer.summary, has_original_grant=has_grant, policy=policy)
+    o = decide(
+        caller,
+        asset,
+        AccessLayer.original,
+        channel=channel,
+        has_original_grant=has_grant,
+        policy=policy,
+    )
+    d = decide(
+        caller,
+        asset,
+        AccessLayer.discovery,
+        channel=channel,
+        has_original_grant=has_grant,
+        policy=policy,
+    )
+    s = decide(
+        caller,
+        asset,
+        AccessLayer.summary,
+        channel=channel,
+        has_original_grant=has_grant,
+        policy=policy,
+    )
     # 放行来源取已放行的最高层级来源（三层放行时来源一致，取 discovery 即可）。
     source = d.effective_access_source.value if d.allowed else "none"
     # 可申请：无原文权且为「需申请」软拒绝，且当前没有 pending 申请。
@@ -143,8 +167,12 @@ def _build_access_info(
         effective_source=source,
         can_request_original=can_request,
         cross_project_summary=cross_project_summary,
-        existing_request_status="pending" if pending_request else None,
-        existing_grant_expires_at=grant_expires_at if has_grant else None,
+        existing_request_status="pending" if pending_request and not o.allowed else None,
+        existing_grant_expires_at=(
+            grant_expires_at
+            if o.effective_access_source == EffectiveAccessSource.access_grant
+            else None
+        ),
         can_delete=_can_delete(caller, asset),
         can_edit_metadata=can_edit_metadata(caller, asset),
         can_reclassify=can_edit_metadata(caller, asset)

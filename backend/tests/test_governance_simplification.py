@@ -24,7 +24,7 @@ from app.seed.dev_seed import (
 )
 from app.services.maintenance_access import actor_context
 from app.services.maintenance_rules import deterministic
-from app.services.permission import AccessChannel, AccessLayer, decide
+from app.services.permission import AccessChannel, AccessLayer, decide, knowledge_maintainer_allowed
 
 
 @pytest.mark.parametrize("days", [None, 30, 365])
@@ -212,7 +212,8 @@ async def test_delegation_requires_explicit_grant_and_revokes_preview(client, db
     assert cred.credential_status == "revoked"
     assert not (await state(client, user=USER_CONSULTANT))["can_manage"]
     await db_session.refresh(asset)
-    assert not decide(caller, asset, AccessLayer.original).allowed
+    assert decide(caller, asset, AccessLayer.original).allowed
+    assert not decide(caller, asset, AccessLayer.original, channel=AccessChannel.agent).allowed
 
 
 async def issue_fixture(client, db_session, rules):
@@ -246,7 +247,8 @@ async def test_delegation_does_not_extend_to_other_assets_l5_or_version_publicat
     assert granted.status_code == 200
     caller = await actor_context(db_session, USER_CONSULTANT, "consultant")
     other = await db_session.get(KnowledgeAsset, KA_COMPANY_L4)
-    assert not decide(caller, other, AccessLayer.original).allowed
+    assert decide(caller, other, AccessLayer.original).allowed
+    assert not knowledge_maintainer_allowed(caller, other)
     result = await command(
         client,
         "policy",

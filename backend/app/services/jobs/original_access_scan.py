@@ -29,7 +29,6 @@ BATCH_SECONDS = 2.0  # Between decisions; not a SQL execution timeout.
 _RULE_KEYS = (
     "access_request_timeout_hours",
     "access_grant_duration_days",
-    "company_l1_l2_original_for_business_user",
 )
 _logger = logging.getLogger(__name__)
 

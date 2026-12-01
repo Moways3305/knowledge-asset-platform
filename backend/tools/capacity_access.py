@@ -32,13 +32,11 @@ async def seed(maker, blocked=100, eligible=20):
         requester = next(u for u in users if u.email == "capacity-0@example.invalid")
         owner = next(u for u in users if u.email == "capacity-99@example.invalid")
         await permission_rules.ensure_default_rules(session)
-        for key, values in {
-            "access_request_timeout_hours": {"enabled": True, "value_number": 1},
-            "company_l1_l2_original_for_business_user": {"enabled": True, "value_bool": False},
-        }.items():
-            await session.execute(
-                update(PermissionRule).where(PermissionRule.rule_key == key).values(**values)
-            )
+        await session.execute(
+            update(PermissionRule)
+            .where(PermissionRule.rule_key == "access_request_timeout_hours")
+            .values(enabled=True, value_number=1)
+        )
         # Isolate cohorts without deleting audit/grant history.
         await session.execute(
             update(OriginalAccessRequest)
