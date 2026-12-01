@@ -954,7 +954,7 @@
     align-items: stretch;
   }
   .people-inline-form button {
-    width: 100%;
+    width: fit-content;
   }
   .refined-shell .naming-center .collection-workspace-filters .naming-overview {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1078,7 +1078,7 @@
     flex-basis: 100%;
   }
   .release-editor-modal .release-editor-actions button {
-    flex: 1 1 auto;
+    flex: 0 1 auto;
     min-height: 40px;
   }
   .company-kb-context {

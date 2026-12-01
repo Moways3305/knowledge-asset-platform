@@ -371,8 +371,19 @@
     .btn-small,
     .btn-small-primary,
     .btn-small-danger
-  ) {
-  min-height: var(--control-height);
+  ):not(.is-icon-only, .mf-refresh) {
+  flex: 0 1 auto;
+  width: fit-content;
+  max-width: 100%;
+  min-height: var(--action-height);
+  gap: 6px;
+  padding: 5px var(--action-padding-inline, 12px);
+  border-radius: var(--radius-md);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 :is(.product-button, .btn-small, .btn-small-primary, .btn-small-danger) > svg {
@@ -389,8 +400,9 @@
 }
 
 .workspace-shell .mf-page .mf-page-actions .mf-refresh {
-  width: var(--control-height);
-  min-height: var(--control-height);
+  width: var(--action-height);
+  min-height: var(--action-height);
+  height: var(--action-height);
   padding: 0;
 }
 

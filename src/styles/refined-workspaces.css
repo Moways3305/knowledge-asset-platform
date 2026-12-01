@@ -611,10 +611,10 @@
     padding-top: 14px;
   }
   .refined-shell .kdetail-primary-action .action-group-primary {
-    flex: 1;
+    flex: 0 1 auto;
   }
   .refined-shell .kdetail-primary-action .btn-primary {
-    width: 100%;
+    width: fit-content;
     min-height: 44px;
   }
   .refined-shell section.kdetail-panel {

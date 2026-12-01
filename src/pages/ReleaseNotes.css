@@ -521,7 +521,7 @@
   }
   .release-editor-actions .btn-primary,
   .release-editor-actions .btn-secondary {
-    flex: 1;
+    flex: 0 1 auto;
   }
   .release-notify span {
     width: 100%;

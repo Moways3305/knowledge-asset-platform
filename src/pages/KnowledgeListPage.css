@@ -976,7 +976,12 @@
     grid-template-columns: minmax(0, 1fr);
   }
   .kbl-semantic-form > div {
-    flex-direction: column;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .kbl-semantic-form > div > input:not([type="checkbox"]) {
+    flex: 1 1 12rem;
+    min-width: min(12rem, 100%);
   }
 }
 

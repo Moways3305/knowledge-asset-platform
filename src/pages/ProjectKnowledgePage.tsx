@@ -672,7 +672,7 @@ function ProjectKnowledgeWorkspace({
                 上传资料
               </Link>
               <button
-                className="product-button is-secondary is-small pk-tools-toggle"
+                className="product-button is-secondary pk-tools-toggle"
                 type="button"
                 aria-expanded={projectToolsOpen}
                 aria-controls="pk-project-tools"
@@ -688,7 +688,7 @@ function ProjectKnowledgeWorkspace({
                   <CreateKnowledgeDirectoryButton scope="project" projectId={project.projectId} />
                 )}
                 <HistoryBackButton
-                  className="product-button is-secondary is-small"
+                  className="product-button is-secondary"
                   fallback={`/project/${project.projectId}`}
                 >
                   返回项目空间

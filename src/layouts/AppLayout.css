@@ -101,6 +101,7 @@
   --space-2xl: 48px;
 
   /* Component dimensions */
+  --action-height: 36px;
   --control-height-sm: 32px;
   --control-height: 40px;
   --control-height-toolbar: 36px;
@@ -5399,6 +5400,7 @@ body {
 }
 @media (max-width: 700px), (pointer: coarse) {
   :root {
+    --action-height: 40px;
     --control-height-sm: 44px;
     --control-height: 44px;
     --control-height-toolbar: 44px;
@@ -5415,6 +5417,9 @@ body {
 .btn-small,
 .btn-small-primary,
 .btn-small-danger {
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: 100%;
   min-height: var(--control-height);
   display: inline-flex;
   align-items: center;

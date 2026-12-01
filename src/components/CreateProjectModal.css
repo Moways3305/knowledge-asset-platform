@@ -97,9 +97,6 @@
     max-height: calc(100vh - 20px);
   }
   .project78-modal-actions {
-    flex-direction: column;
-  }
-  .project78-modal-actions button {
-    width: 100%;
+    flex-wrap: wrap;
   }
 }

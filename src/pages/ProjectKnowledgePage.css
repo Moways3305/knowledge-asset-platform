@@ -26,17 +26,22 @@
 }
 
 .pk-header-actions {
+  --action-padding-inline: 10px;
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: flex-end;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
+}
+
+.pk-header-actions .product-button:not(.pk-tools-toggle) {
+  min-inline-size: 100px;
 }
 
 .pk-project-switcher {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   color: #566078;
   font-size: 12px;
   min-width: 0;
@@ -47,7 +52,7 @@
   width: 200px;
   max-width: 100%;
   min-width: 0;
-  min-height: var(--control-height);
+  min-height: var(--action-height);
   padding: 7px 30px 7px 10px;
   border: 1px solid #d7dde8;
   border-radius: 6px;

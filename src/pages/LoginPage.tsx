@@ -183,22 +183,21 @@ export default function LoginPage() {
                   {error}
                 </p>
               )}
-              <button type="submit" className="login-primary" disabled={busy !== null}>
-                {busy === "password" ? "正在登录…" : "登录"}
-              </button>
+              <div className="login-actions">
+                <button type="submit" className="login-primary" disabled={busy !== null}>
+                  {busy === "password" ? "正在登录…" : "登录"}
+                </button>
+                <button
+                  type="button"
+                  className="login-wecom"
+                  disabled={busy !== null}
+                  onClick={() => void wecom()}
+                >
+                  <MessageCircle size={16} aria-hidden="true" />
+                  {busy === "wecom" ? "正在跳转…" : "企业微信登录"}
+                </button>
+              </div>
             </form>
-            <div className="login-divider">
-              <span>或</span>
-            </div>
-            <button
-              type="button"
-              className="login-wecom"
-              disabled={busy !== null}
-              onClick={() => void wecom()}
-            >
-              <MessageCircle size={23} aria-hidden="true" />
-              {busy === "wecom" ? "正在跳转…" : "企业微信登录"}
-            </button>
           </>
         )}
       </section>
