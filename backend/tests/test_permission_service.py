@@ -206,9 +206,10 @@ def test_consultant_can_preview_company_original_with_audit(level, status):
     assert summary.allowed
     if level != "L1":
         assert summary.summary_variant == "redacted_summary"
-    for channel in (AccessChannel.agent, AccessChannel.bound_workbuddy):
-        agent = decide(caller, asset, ORIGINAL, channel=channel)
-        assert not agent.allowed and agent.allowed_layer == SUMMARY
+    bound = decide(caller, asset, ORIGINAL, channel=AccessChannel.bound_workbuddy)
+    assert bound == human
+    agent = decide(caller, asset, ORIGINAL, channel=AccessChannel.agent)
+    assert not agent.allowed and agent.allowed_layer == SUMMARY
 
 
 def test_l5_boss_and_director_full_access_strong_audit():

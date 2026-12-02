@@ -46,6 +46,7 @@ from app.services import directories as directory_service
 from app.services import external_agent_gateway as gateway
 from app.services import search as search_service
 from app.services.generation_models import get_search_llm_client
+from app.services.intent import classify_intent, wants_answer
 from app.services.storage import LocalFileStorage, get_storage
 from app.services.weknora_client import get_weknora_client
 
@@ -139,6 +140,13 @@ async def knowledge_search(
         )
         if discovered is None:
             raise denied(404, "project_not_found", "项目不存在或不可用")
+    # Search cards describe what the caller can open. Generated answers still use
+    # the Agent evidence policy, including the A4 restriction.
+    channel = (
+        AccessChannel.agent
+        if wants_answer(classify_intent(req.query, explicit=req.intent))
+        else gateway.content_channel(rule)
+    )
     return await search_service.run_search(
         session,
         caller,
@@ -146,7 +154,7 @@ async def knowledge_search(
         weknora=weknora,
         llm=llm,
         trace_id=get_trace_id(request),
-        channel=AccessChannel.agent,
+        channel=channel,
         asset_guard=lambda asset: gateway.asset_within_ceiling(rule, asset),
         allow_cross_project=True,
     )
@@ -196,7 +204,7 @@ async def list_accessible_projects(
 
 # ---------------------------------------------------------------------------
 # 只读工作台工具：全部经 require_bound_caller，仅安全白名单字段，绝不写。
-# caller 由 token 绑定解析；权限走 decide() + 注册行天花板。无原文 / 文件 / 预览 URL。
+# caller 由 token 绑定解析；只有 /content 在重新校验原文权限后返回正文文本。
 # ---------------------------------------------------------------------------
 @router.get("/todos", response_model=WorkbenchTodosResponse)
 async def list_my_todos(

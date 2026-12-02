@@ -585,7 +585,7 @@ def build_remote_mcp(kap_app: FastAPI) -> FastMCP:
             project_id: str | None = None,
             ctx: Context | None = None,
         ) -> object:
-            """检索 KAP 知识，返回按当前用户权限裁剪的安全摘要卡片。"""
+            """检索可见资料并返回摘要卡片。需要原文时，用卡片的 asset_id 调用 kap_get_knowledge_content。"""
             filters: dict[str, Any] = {
                 key: value
                 for key, value in {
@@ -817,7 +817,7 @@ def build_remote_mcp(kap_app: FastAPI) -> FastMCP:
             max_chars: int = 4000,
             ctx: Context | None = None,
         ) -> object:
-            """逐次校验原文权后分页读取文本；不可读时返回安全状态。"""
+            """读取当前版本的正文。每页重新校验原文权；has_more 为真时用 next_offset 读取下一页。"""
             data = await gateway_client.request(
                 ctx,
                 "kap_get_knowledge_content",

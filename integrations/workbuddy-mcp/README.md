@@ -103,7 +103,10 @@ The bridge also exposes `kap_list_my_personal_knowledge`,
 
 All permission, desensitization, and audit happen server-side. **No original-file download, no
 preview URL, no write tools in this compatibility package.** `kap_get_knowledge_content` returns
-paginated current-version text only after a fresh original-access permission check;
+paginated current-version text only after a fresh original-access permission check. A consultant's
+personal connector can read active L1–L4 company documents, including documents due for review.
+Use the search card's `asset_id`, then follow `next_offset` while `has_more` is true.
+Independent service credentials retain their own access limits. A flag such as
 `can_view_original=true` in a prior summary never substitutes for that check. Backend errors surface as a single safe message
 (no internal ids / denied_reason / trace / token / URL). Dify stays as a separate legacy adapter
 and is unaffected.

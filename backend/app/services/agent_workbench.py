@@ -46,9 +46,11 @@ from app.schemas.agent_workbench import (
     WorkbenchTodosResponse,
 )
 from app.schemas.enums import (
+    AlertSeverity,
     AssetStatus,
     AuditAction,
     AuditLogType,
+    AuditRiskLevel,
     KnowledgeScope,
     ReviewTaskStatus,
 )
@@ -143,14 +145,6 @@ def _active_asset_stmt():
     )
 
 
-def _content_channel(rule) -> AccessChannel:
-    return (
-        AccessChannel.bound_workbuddy
-        if gateway.is_self_service_workbuddy_rule(rule)
-        else AccessChannel.agent
-    )
-
-
 def _to_card(
     caller: CallerContext,
     asset: KnowledgeAsset,
@@ -193,7 +187,7 @@ async def _visible_cards(
     policy,
 ) -> list[WorkbenchKnowledgeCard]:
     """发现层放行 + token 天花板内的资产 → 安全卡片（按 updated_at 倒序）。"""
-    channel = _content_channel(rule)
+    channel = gateway.content_channel(rule)
     visible = [
         a
         for a in assets
@@ -230,6 +224,7 @@ async def _audit_agent_read(
     target_id: uuid.UUID | None = None,
     trace_id: str | None = None,
     extra: dict,
+    strong_audit: bool = False,
 ) -> None:
     await audit_service.record_event(
         session,
@@ -239,6 +234,8 @@ async def _audit_agent_read(
         trace_id=trace_id or uuid.uuid4().hex,
         target_type=target_type,
         target_id=target_id,
+        severity=AlertSeverity.warning if strong_audit else None,
+        risk_level=AuditRiskLevel.high.value if strong_audit else None,
         extra={"channel": AccessChannel.agent.value, **extra},
     )
     await session.commit()
@@ -512,7 +509,7 @@ async def get_knowledge_summary(
 ) -> WorkbenchKnowledgeSummary:
     # 复用 knowledge.get_detail：不可发现 → 404（不泄露存在性）；summary 仅在放行时构建。
     detail = await knowledge_service.get_detail(
-        session, caller, asset_id, channel=_content_channel(rule)
+        session, caller, asset_id, channel=gateway.content_channel(rule)
     )
     # token 天花板（KnowledgeDetailOut 暴露 confidentiality_level / ai_access_level，可直接判断）。
     if not gateway.asset_within_ceiling(rule, detail):
@@ -551,7 +548,7 @@ async def get_knowledge_summary(
         project_name=detail.project_name,
         access_layer=access_layer,
         available_access_layers=available_layers,
-        # 即便 can_view_original=True 也绝不经 MCP 返回原文（见 API 层 / schema 注释）。
+        # 摘要接口只提供读取能力提示；正文接口会重新检查权限。
         can_view_original=access.original,
         existing_original_request_status=access.existing_request_status,
     )
@@ -586,7 +583,7 @@ async def get_knowledge_content(
     if asset is None:
         raise not_found
     policy = await load_access_policy(session)
-    channel = _content_channel(rule)
+    channel = gateway.content_channel(rule)
     if not decide(caller, asset, AccessLayer.discovery, channel=channel, policy=policy).allowed:
         raise not_found
     if not gateway.asset_within_ceiling(rule, asset):
@@ -633,7 +630,9 @@ async def get_knowledge_content(
         target_type="knowledge_asset",
         target_id=asset_id,
         trace_id=trace_id,
+        strong_audit=original.strong_audit_required,
         extra={
+            "channel": channel.value,
             "result_count": 1 if content else 0,
             "returned_chars": len(content),
             "content_status": source.status,

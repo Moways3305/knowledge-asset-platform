@@ -311,6 +311,21 @@ async def test_bearer_bound_dual_role_user_keeps_business_identity(client, db_se
     assert str(KA_COMPANY_L2) in {card["asset_id"] for card in response.json()["cards"]}
 
 
+async def test_personal_connector_search_card_matches_explicit_company_content_access(
+    client, db_session
+):
+    await _insert_rule(db_session, self_service=True)
+    _install([_doc(KA_COMPANY_L2, _COMPANY_KB, "公司业务知识")])
+    response = await client.post(
+        SEARCH, headers=_bearer(), json={"query": "业务", "intent": "search", "scope": "company"}
+    )
+    assert response.status_code == 200
+    card = next(card for card in response.json()["cards"] if card["asset_id"] == str(KA_COMPANY_L2))
+    assert card["can_view_original"] is True
+    assert response.json()["original"] is None
+    assert response.json()["citations"] == []
+
+
 async def test_client_supplied_user_id_is_ignored(client, db_session):
     """带 X-Platform-User-Id 也不能改变 caller（仍为绑定用户），不能冒充。"""
     await _insert_rule(db_session)

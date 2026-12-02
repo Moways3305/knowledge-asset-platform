@@ -3,19 +3,24 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 from datetime import timedelta
+from io import BytesIO
 from pathlib import Path
 
 import httpx
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
+from PIL import Image
 from sqlalchemy import select
 
 from app.db.utils import utc_now
 from app.main import app
 from app.models.agent_registry import AgentWhitelistRule
-from app.seed.dev_seed import KA_COMPANY_L4, USER_CONSULTANT
+from app.models.ingest import IngestTask, IngestTaskAiResult
+from app.models.knowledge import KnowledgeAsset
+from app.seed.dev_seed import KA_COMPANY_L4, KA_COMPANY_L5, USER_CONSULTANT
 from app.services.workbuddy_remote_mcp import (
     _RATE_WINDOW_MAX_KEYS,
     _TOOL_NAMES,
@@ -156,7 +161,7 @@ async def test_remote_config_is_https_shape_with_one_time_bearer(client):
     assert "token_hash" not in str(body)
 
 
-async def test_initialize_lists_all_tools_and_real_read_matches_gateway(client):
+async def test_initialize_lists_all_tools_and_real_read_matches_gateway(client, db_session):
     token, _ = await _remote_token(client)
     direct = await client.get(
         "/api/v1/agent-gateway/projects",
@@ -168,8 +173,27 @@ async def test_initialize_lists_all_tools_and_real_read_matches_gateway(client):
     )
     assert direct.status_code == knowledge.status_code == 200
     project_id = direct.json()["items"][0]["project_id"]
-    # Pick the seeded L4 asset explicitly: its summary is discoverable to a
-    # consultant while original content is intentionally permission-denied.
+    asset = await db_session.get(KnowledgeAsset, KA_COMPANY_L4)
+    text = "用于连接器回归的公司知识正文"
+    image = BytesIO()
+    Image.new("RGB", (20, 20), "white").save(image, format="PNG")
+    source_bytes = image.getvalue()
+    task = IngestTask(
+        source="path_b_upload",
+        source_file_ref=client._kap_storage.save(source_bytes, original_name="company.png"),
+        source_file_name="company.png",
+        source_file_mime_type="image/png",
+        status="completed",
+        source_file_hash=hashlib.sha256(source_bytes).hexdigest(),
+        result_asset_id=asset.id,
+        result_version_id=asset.current_version_id,
+        created_by=USER_CONSULTANT,
+    )
+    task.ai_result = IngestTaskAiResult(
+        extracted_text=text, extraction_status="extracted", ocr_status="succeeded"
+    )
+    db_session.add(task)
+    await db_session.commit()
     asset_id = str(KA_COMPANY_L4)
     tool_calls = {
         "kap_search_knowledge": {"query": "test"},
@@ -195,6 +219,10 @@ async def test_initialize_lists_all_tools_and_real_read_matches_gateway(client):
         try:
             initialized = await session.initialize()
             tools = await session.list_tools()
+            hidden = await session.call_tool(
+                "kap_get_knowledge_content", {"asset_id": str(KA_COMPANY_L5)}
+            )
+            assert hidden.isError
             result = await session.call_tool("kap_list_accessible_projects", {})
             contract_results = {
                 name: await session.call_tool(name, arguments)
@@ -229,9 +257,11 @@ async def test_initialize_lists_all_tools_and_real_read_matches_gateway(client):
         for name, item in contract_results.items()
         if item.isError
     }
-    # The seeded first asset is deliberately summary-only for this caller, so the
-    # original-content tool must exercise its permission-denied contract.
-    assert set(failures) == {"kap_get_knowledge_content"}
+    assert not failures
+    page = json.loads(contract_results["kap_get_knowledge_content"].content[0].text)
+    assert page["content_status"] == "available" and page["content"] == text
+    detail = json.loads(contract_results["kap_get_knowledge_detail"].content[0].text)
+    assert detail["can_view_original"] and "original" in detail["available_access_layers"]
     assert [json.loads(item.text) for item in result.content] == direct.json()["items"]
     assert bad_origin.status_code in {400, 403, 421}
     assert oversized.status_code == 413

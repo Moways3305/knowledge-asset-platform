@@ -12,7 +12,7 @@ from sqlalchemy import select
 
 from app.models.agent_registry import AgentWhitelistRule
 from app.models.audit import AuditEvent
-from app.models.ingest import IngestTask
+from app.models.ingest import IngestTask, IngestTaskAiResult
 from app.models.knowledge import KnowledgeAsset, KnowledgeAssetVersion
 from app.models.original_access import OriginalAccessRequest
 from app.seed.dev_seed import (
@@ -273,6 +273,7 @@ async def test_self_service_l3_personal_list_detail_and_content_follow_owner(cli
     audit_blob = str([event.extra for event in audits])
     assert "个人原文" not in audit_blob
     assert "returned_chars" in audit_blob
+    assert all(event.extra["channel"] == "bound_workbuddy" for event in audits)
     assert "content_status" in audit_blob
     assert source_ref not in audit_blob
 
@@ -367,6 +368,40 @@ async def test_content_reads_only_current_version_source(client, db_session):
     assert "旧版本正文" not in response.text
 
 
+async def test_company_content_does_not_use_stale_ocr_or_guess_a_legacy_source(client, db_session):
+    asset = await db_session.get(KnowledgeAsset, KA_COMPANY_L2)
+
+    def source(name, text, version_id):
+        return IngestTask(
+            source="path_b_upload",
+            source_file_name=name,
+            source_file_mime_type="text/plain",
+            source_file_ref=client._kap_storage.save(text.encode(), original_name=name),
+            result_asset_id=asset.id,
+            result_version_id=version_id,
+            status="completed",
+            created_by=USER_CONSULTANT,
+        )
+
+    first = source("company.txt", "当前源文件", asset.current_version_id)
+    first.source_file_hash = "0" * 64
+    first.ai_result = IngestTaskAiResult(
+        extracted_text="旧识别结果", extraction_status="extracted", ocr_status="succeeded"
+    )
+    db_session.add(first)
+    await _insert_rule(db_session, self_service=True)
+    endpoint = f"/api/v1/agent-gateway/knowledge/{asset.id}/content"
+    page = await client.get(endpoint, headers=_bearer())
+    assert page.status_code == 200 and page.json()["content"] == "当前源文件"
+
+    first.result_version_id = None
+    db_session.add(source("other.txt", "另一份旧文件", None))
+    await db_session.commit()
+    page = await client.get(endpoint, headers=_bearer())
+    assert page.status_code == 200
+    assert page.json()["content"] == "" and not page.json()["content_available"]
+
+
 async def test_content_denies_hidden_assets_and_missing_original_right(client, db_session):
     await _insert_rule(db_session, bound_user_id=USER_BOSS, self_service=True)
     other_personal = await client.get(
@@ -380,6 +415,18 @@ async def test_content_denies_hidden_assets_and_missing_original_right(client, d
     assert nonmember_project.status_code == 403
     assert nonmember_project.json()["detail"]["denied_reason"] == "original_requires_request"
 
+    executive = await client.get(
+        f"/api/v1/agent-gateway/knowledge/{KA_COMPANY_L5}/content", headers=_bearer()
+    )
+    assert executive.status_code == 200
+    event = await db_session.scalar(
+        select(AuditEvent).where(
+            AuditEvent.action == "agent.knowledge_content_viewed",
+            AuditEvent.target_id == KA_COMPANY_L5,
+        )
+    )
+    assert event.severity == "warning" and event.extra["risk_level"] == "high"
+
     consultant_token = "kgw_workbench_consultant_content"
     await _insert_rule(
         db_session,
@@ -388,11 +435,37 @@ async def test_content_denies_hidden_assets_and_missing_original_right(client, d
         self_service=True,
     )
     denied = await client.get(
-        f"/api/v1/agent-gateway/knowledge/{KA_COMPANY_L2}/content",
+        f"/api/v1/agent-gateway/knowledge/{KA_COMPANY_L5}/content",
         headers=_bearer(consultant_token),
     )
-    assert denied.status_code == 403
-    assert denied.json()["detail"]["denied_reason"] == "original_requires_request"
+    assert denied.status_code == 404
+
+    service_token = "kgw_independent_consultant_content"
+    await _insert_rule(db_session, token=service_token, bound_user_id=USER_CONSULTANT)
+    service = await client.get(
+        f"/api/v1/agent-gateway/knowledge/{KA_COMPANY_L2}/content", headers=_bearer(service_token)
+    )
+    assert service.status_code == 403
+    assert service.json()["detail"]["denied_reason"] == "original_requires_request"
+
+
+async def test_project_locked_rule_limits_cards_detail_and_content(client, db_session):
+    await _insert_rule(
+        db_session,
+        bound_user_id=USER_BOSS,
+        allowed_scope="project",
+        allowed_project_id=PROJECT_ALPHA,
+    )
+    base = "/api/v1/agent-gateway/knowledge"
+    for path in (base, f"{base}/recent"):
+        response = await client.get(path, headers=_bearer(), params={"limit": 20})
+        assert response.status_code == 200
+        cards = response.json()["items"]
+        assert cards and all(card["project_id"] == str(PROJECT_ALPHA) for card in cards)
+    for asset_id in (KA_COMPANY_L2, KA_PROJECT_BETA_L3):
+        for suffix in ("", "/summary", "/content"):
+            response = await client.get(f"{base}/{asset_id}{suffix}", headers=_bearer())
+            assert response.status_code == 404
 
 
 async def test_summary_others_personal_not_discoverable(client, db_session):

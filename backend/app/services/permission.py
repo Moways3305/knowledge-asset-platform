@@ -8,7 +8,7 @@
   （original_requires_request）；审批通过的
   active access_grant 经 `decide(..., has_original_grant=True)` 在运行时放行原文层
   （source=access_grant，需审计），过期 / 撤销立即失效。
-- 在职业务用户可直接人工预览公司库 L1–L4 原文；Agent 渠道与跨项目原文仍按原有授权判断。
+- 在职业务用户可通过网页或本人连接器读取公司库 L1–L4 原文；独立 Agent 与跨项目原文仍按原有授权判断。
 - A4 的原文边界仅对 access_channel=agent 生效（human 不因 A4 自动拒绝），授权不绕过 A4。
 - archived / deprecated 资产读侧默认不可发现（asset_not_active）。
 """
@@ -204,9 +204,9 @@ def _base_profile(
     )
 
     if scope == KnowledgeScope.company.value:
-        # 公司库的人工复用权限独立于 Agent。L5 已在上方单独判定。
+        # 网页与经服务器验证的本人连接器共享公司库复用权。独立 Agent 仍需单独授权。
         if caller.can_discover_l5 or (
-            channel == AccessChannel.human
+            channel in {AccessChannel.human, AccessChannel.bound_workbuddy}
             and level in {"L1", "L2", "L3", "L4"}
             and asset.asset_status in {AssetStatus.active.value, AssetStatus.needs_update.value}
         ):
