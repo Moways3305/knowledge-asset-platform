@@ -106,8 +106,10 @@ The bridge also exposes `kap_list_my_personal_knowledge`,
 
 All permission, desensitization, and audit happen server-side. **No original-file download, no
 preview URL, no write tools in this compatibility package.** `kap_get_knowledge_content` returns
-paginated current-version text only after a fresh original-access permission check. A consultant's
-personal connector can read active L1–L4 company documents, including documents due for review.
+paginated current-version text only after a fresh original-access permission check. Personal
+connections use the bound account's current business role, project memberships, and document
+grants. Changes take effect on the next request. An older token explicitly issued for one
+library or project keeps that restriction until the owner replaces it with a new personal token.
 Use the search card's `asset_id`, then follow `next_offset` while `has_more` is true.
 Independent service credentials retain their own access limits. A flag such as
 `can_view_original=true` in a prior summary never substitutes for that check. Backend errors surface as a single safe message

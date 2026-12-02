@@ -14,7 +14,13 @@ from app.core.config import get_settings
 from app.models.agent_registry import AgentWhitelistRule
 from app.models.audit import AuditEvent
 from app.models.identity import User, UserCompanyRole
-from app.seed.dev_seed import USER_ADMIN_ONLY, USER_CONSULTANT
+from app.seed.dev_seed import (
+    KA_COMPANY_L4,
+    KA_COMPANY_L5,
+    PROJECT_ALPHA,
+    USER_ADMIN_ONLY,
+    USER_CONSULTANT,
+)
 from app.services import workbuddy_token as workbuddy_token_service
 from app.services.agent_registry import hash_token
 
@@ -141,8 +147,54 @@ async def test_self_service_rule_uses_bound_user_permission_profile(client, db_s
     ).scalar_one()
     assert rule.bound_user_id == USER_CONSULTANT
     assert rule.is_self_service is True
-    assert rule.max_confidentiality_level == "L5"
-    assert rule.max_ai_access_level == "A4"
+    assert rule.allowed_scope is None
+    assert rule.allowed_project_id is None
+
+    token_headers = _bearer(response.json()["token"])
+
+    async def assert_original_access(status):
+        web = await client.post(
+            f"/api/v1/knowledge/{KA_COMPANY_L5}/preview", headers=_dev(USER_CONSULTANT)
+        )
+        connector = await client.get(
+            f"/api/v1/agent-gateway/knowledge/{KA_COMPANY_L5}/content", headers=token_headers
+        )
+        assert web.status_code == connector.status_code == status
+
+    await assert_original_access(404)
+    role = UserCompanyRole(user_id=USER_CONSULTANT, company_role="consulting_director")
+    db_session.add(role)
+    await db_session.commit()
+    await assert_original_access(200)
+    role.status = "inactive"
+    await db_session.commit()
+    await assert_original_access(404)
+
+
+async def test_personal_credential_scope_changes_only_when_owner_reissues(client, db_session):
+    old = (await _regen(client)).json()["token"]
+    rule = await db_session.scalar(
+        select(AgentWhitelistRule).where(AgentWhitelistRule.token_hash == hash_token(old))
+    )
+    url = f"/api/v1/admin/permissions/agent-whitelist/{rule.id}"
+    for change in (
+        {"allowed_scope": "project"},
+        {"max_confidentiality_level": "L1"},
+        {"regenerate_token": True},
+    ):
+        result = await client.patch(url, headers=_dev(USER_ADMIN_ONLY), json=change)
+        assert result.status_code == 409
+        assert result.json()["detail"]["denied_reason"] == "personal_connector_requires_consent"
+
+    # Existing scoped credentials keep their original grant until the owner replaces them.
+    rule.allowed_scope = "project"
+    rule.allowed_project_id = PROJECT_ALPHA
+    await db_session.commit()
+    content = f"/api/v1/agent-gateway/knowledge/{KA_COMPANY_L4}/content"
+    assert (await client.get(content, headers=_bearer(old))).status_code == 404
+    new = (await _regen(client)).json()["token"]
+    assert (await client.get(content, headers=_bearer(old))).status_code == 403
+    assert (await client.get(content, headers=_bearer(new))).status_code == 200
 
 
 async def test_regenerate_does_not_modify_admin_created_workbuddy_rule(client, db_session):

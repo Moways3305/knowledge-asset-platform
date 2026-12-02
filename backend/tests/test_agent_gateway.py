@@ -311,19 +311,21 @@ async def test_bearer_bound_dual_role_user_keeps_business_identity(client, db_se
     assert str(KA_COMPANY_L2) in {card["asset_id"] for card in response.json()["cards"]}
 
 
-async def test_personal_connector_search_card_matches_explicit_company_content_access(
-    client, db_session
-):
+@pytest.mark.parametrize("intent", ["search", "qa"])
+async def test_personal_connector_search_card_matches_web_access(client, db_session, intent):
     await _insert_rule(db_session, self_service=True)
     _install([_doc(KA_COMPANY_L2, _COMPANY_KB, "公司业务知识")])
-    response = await client.post(
-        SEARCH, headers=_bearer(), json={"query": "业务", "intent": "search", "scope": "company"}
+    body = {"query": "业务", "intent": intent, "scope": "company"}
+    web = await client.post(
+        "/api/v1/knowledge/search", headers={"X-Dev-User-Id": str(USER_CONSULTANT)}, json=body
     )
-    assert response.status_code == 200
-    card = next(card for card in response.json()["cards"] if card["asset_id"] == str(KA_COMPANY_L2))
-    assert card["can_view_original"] is True
+    response = await client.post(SEARCH, headers=_bearer(), json=body)
+    assert web.status_code == response.status_code == 200
+    web_access = {card["asset_id"]: card["can_view_original"] for card in web.json()["cards"]}
+    access = {card["asset_id"]: card["can_view_original"] for card in response.json()["cards"]}
+    assert access == web_access
+    assert access[str(KA_COMPANY_L2)] is True
     assert response.json()["original"] is None
-    assert response.json()["citations"] == []
 
 
 async def test_client_supplied_user_id_is_ignored(client, db_session):

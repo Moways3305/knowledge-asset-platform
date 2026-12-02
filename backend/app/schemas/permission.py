@@ -46,7 +46,7 @@ class AccessChannel(str, Enum):
 
     human = "human"
     agent = "agent"
-    # 服务端核实的本人连接器，包括公司库 L1–L4 的账号原文权限。
+    # 本人授权的连接来源，用于审计。业务权限与该用户在网页上的权限一致。
     bound_workbuddy = "bound_workbuddy"
 
 

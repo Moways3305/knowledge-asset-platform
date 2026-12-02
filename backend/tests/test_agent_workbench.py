@@ -14,7 +14,7 @@ from app.models.agent_registry import AgentWhitelistRule
 from app.models.audit import AuditEvent
 from app.models.ingest import IngestTask, IngestTaskAiResult
 from app.models.knowledge import KnowledgeAsset, KnowledgeAssetVersion
-from app.models.original_access import OriginalAccessRequest
+from app.models.original_access import AccessGrant, OriginalAccessRequest
 from app.seed.dev_seed import (
     KA_COMPANY_L2,
     KA_COMPANY_L4,
@@ -466,6 +466,35 @@ async def test_project_locked_rule_limits_cards_detail_and_content(client, db_se
         for suffix in ("", "/summary", "/content"):
             response = await client.get(f"{base}/{asset_id}{suffix}", headers=_bearer())
             assert response.status_code == 404
+
+
+async def test_personal_connector_follows_web_preview_as_project_grant_changes(client, db_session):
+    await _insert_rule(db_session, bound_user_id=USER_CONSULTANT, self_service=True, max_conf="L2")
+    web_headers = {"X-Dev-User-Id": str(USER_CONSULTANT)}
+    asset_id = KA_PROJECT_BETA_L3
+    content_url = f"/api/v1/agent-gateway/knowledge/{asset_id}/content"
+    preview_url = f"/api/v1/knowledge/{asset_id}/preview"
+
+    async def assert_access(expected):
+        preview = await client.post(preview_url, headers=web_headers)
+        content = await client.get(content_url, headers=_bearer())
+        assert preview.status_code == content.status_code == expected
+        detail = await client.get(f"/api/v1/agent-gateway/knowledge/{asset_id}", headers=_bearer())
+        assert detail.json()["can_view_original"] is (expected == 200)
+
+    await assert_access(403)
+    grant = AccessGrant(
+        asset_id=asset_id,
+        grantee_user_id=USER_CONSULTANT,
+        granted_by_user_id=USER_BOSS,
+        status="active",
+    )
+    db_session.add(grant)
+    await db_session.commit()
+    await assert_access(200)
+    grant.status = "revoked"
+    await db_session.commit()
+    await assert_access(403)
 
 
 async def test_summary_others_personal_not_discoverable(client, db_session):

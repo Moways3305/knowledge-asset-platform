@@ -39,14 +39,13 @@ from app.schemas.external_agent import (
     AgentProjectsResponse,
     AgentToolSearchRequest,
 )
-from app.schemas.permission import AccessChannel, CallerContext
+from app.schemas.permission import CallerContext
 from app.schemas.search import SearchFilters, SearchRequest, SearchResponse
 from app.services import agent_registry, agent_workbench, discoverable_projects
 from app.services import directories as directory_service
 from app.services import external_agent_gateway as gateway
 from app.services import search as search_service
 from app.services.generation_models import get_search_llm_client
-from app.services.intent import classify_intent, wants_answer
 from app.services.storage import LocalFileStorage, get_storage
 from app.services.weknora_client import get_weknora_client
 
@@ -140,13 +139,6 @@ async def knowledge_search(
         )
         if discovered is None:
             raise denied(404, "project_not_found", "项目不存在或不可用")
-    # Search cards describe what the caller can open. Generated answers still use
-    # the Agent evidence policy, including the A4 restriction.
-    channel = (
-        AccessChannel.agent
-        if wants_answer(classify_intent(req.query, explicit=req.intent))
-        else gateway.content_channel(rule)
-    )
     return await search_service.run_search(
         session,
         caller,
@@ -154,7 +146,7 @@ async def knowledge_search(
         weknora=weknora,
         llm=llm,
         trace_id=get_trace_id(request),
-        channel=channel,
+        channel=gateway.content_channel(rule),
         asset_guard=lambda asset: gateway.asset_within_ceiling(rule, asset),
         allow_cross_project=True,
     )
