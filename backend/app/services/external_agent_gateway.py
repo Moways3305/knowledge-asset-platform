@@ -98,11 +98,7 @@ def asset_within_ceiling(rule, asset) -> bool:
     工作台只读工具复用此函数，在 `decide()` 权限之上叠加 token 声明的保密 / AI 天花板，
     与统一检索（`run_retrieval`）口径一致——绝不放大 decide() 边界，只会进一步收紧。
     """
-    if not tool_scope_allowed(rule, asset.scope):
-        return False
-    if rule.allowed_project_id is not None and (
-        asset.scope != "project" or asset.project_id != rule.allowed_project_id
-    ):
+    if not target_within_scope(rule, asset.scope, asset.project_id):
         return False
     if is_self_service_workbuddy_rule(rule):
         return True
@@ -163,6 +159,14 @@ def tool_scope_allowed(rule, req_scope: str | None) -> bool:
         return True
     result: bool = (req_scope or "all") == allowed_scope
     return result
+
+
+def target_within_scope(rule, scope: str | None, project_id: uuid.UUID | None) -> bool:
+    """Apply the registered scope and project lock to an individual result."""
+    return tool_scope_allowed(rule, scope) and (
+        rule.allowed_project_id is None
+        or (scope == "project" and project_id == rule.allowed_project_id)
+    )
 
 
 async def _kb_ids_for_request(

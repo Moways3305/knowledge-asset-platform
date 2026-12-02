@@ -664,6 +664,49 @@ async def test_original_access_mine_lists_request(client, db_session):
     _no_leak(r.text)
 
 
+async def test_project_locked_workflow_lists_and_counts_follow_project(client, db_session):
+    projects = ((PROJECT_ALPHA, KA_PROJECT_ALPHA), (PROJECT_BETA, KA_PROJECT_BETA_L3))
+    await _seed_request(db_session, requester=USER_PROJECT_MANAGER, asset_id=KA_COMPANY_L4)
+    for project_id, asset_id in projects:
+        await _insert_rule(
+            db_session,
+            token=str(project_id),
+            bound_user_id=USER_PROJECT_MANAGER,
+            allowed_scope="project",
+            allowed_project_id=project_id,
+        )
+        db_session.add(
+            IngestTask(
+                source="path_b_upload",
+                source_file_ref=client._kap_storage.save(b"test", original_name="document.txt"),
+                source_file_name="document.txt",
+                status="pending_confirmation",
+                target_scope="project",
+                target_project_id=project_id,
+                created_by=USER_PROJECT_MANAGER,
+            )
+        )
+        await _seed_request(
+            db_session, requester=USER_PROJECT_MANAGER, asset_id=asset_id, project_id=project_id
+        )
+
+    for project_id, asset_id in projects:
+        headers = _bearer(str(project_id))
+        todos = await client.get(TODOS, headers=headers, params={"limit": 100})
+        reviews = await client.get(REVIEWS, headers=headers)
+        requests = await client.get(OAR, headers=headers, params={"box": "mine"})
+        assert todos.status_code == reviews.status_code == requests.status_code == 200
+        items = todos.json()["items"]
+        counts = todos.json()["counts"]
+        assert all(it["project_id"] == str(project_id) for it in items)
+        assert counts["original_access_mine"] == 1
+        assert counts["ingest"] == sum(it["type"] == "ingest" for it in items) >= 1
+        assert counts["reviews"] == reviews.json()["total"] == int(project_id == PROJECT_ALPHA)
+        assert all(it["project_id"] == str(project_id) for it in reviews.json()["items"])
+        assert requests.json()["total"] == 1
+        assert requests.json()["items"][0]["asset_id"] == str(asset_id)
+
+
 async def test_original_access_ceiling_masks_title(client, db_session):
     """L2 天花板 token：mine 申请指向 L4 资产 → 标题被安全占位收口。"""
     await _insert_rule(db_session, bound_user_id=USER_CONSULTANT, max_conf="L2")

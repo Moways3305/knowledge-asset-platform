@@ -127,7 +127,7 @@ async def knowledge_search(
         scope=effective_scope,
         intent=req.intent,
         filters=SearchFilters(**effective_filters),
-        want_original=False,  # agent-gateway 永不取原文
+        want_original=False,  # 检索只返回卡片或受控答案，正文另走 /content。
         asset_id=None,
     )
     if search_req.filters.project_id is not None:

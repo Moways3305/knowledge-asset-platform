@@ -97,6 +97,9 @@ Workbench (PBC-37):
 - `kap_list_pending_reviews(limit?)` → review items I can act on / see.
 - `kap_list_original_access_requests(box="mine"|"inbox", limit?)` → original-access requests.
 
+When a credential is limited to a library or project, task lists, review queues, original-access
+requests, and their counts include only items within that scope.
+
 The bridge also exposes `kap_list_my_personal_knowledge`,
 `kap_list_accessible_knowledge`, `kap_get_knowledge_detail`, `kap_get_knowledge_content`, and
 `kap_list_tags`. The registered tool definitions in `src/workbuddy_mcp/server.py` are authoritative.
