@@ -130,7 +130,7 @@ export default function PendingBatchDecisionDialogs(props: Props) {
         title={`永久拒绝选中的 ${props.selectedRejectTasks.length} 条待确认任务？`}
         description={`确认后将严格逐条删除这 ${props.selectedRejectTasks.length} 条待确认任务，操作不可恢复，且不会创建知识资产。`}
         confirmText="确认永久拒绝"
-        busyText="正在逐条拒绝"
+        busyText={props.flow.batchProgressLabel || "正在逐条拒绝"}
         busy={props.flow.batchBusy && props.flow.batchOperation === "reject"}
         onCancel={props.onCancelReject}
         portal={props.portal}

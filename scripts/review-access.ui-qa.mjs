@@ -19,6 +19,38 @@ const viewports = [
   { name: "390", width: 390, height: 844 },
 ];
 
+async function verifyStableBatchToolbar(page, width) {
+  const checkbox = page.getByRole("checkbox", { name: "选择审核项 客户交付复盘" });
+  const rowTop = () =>
+    checkbox.evaluate((box) => box.closest("tr").getBoundingClientRect().top + window.scrollY);
+  for (const reducedMotion of ["no-preference", "reduce"]) {
+    await page.emulateMedia({ reducedMotion });
+    await checkbox.scrollIntoViewIfNeeded();
+    const before = await rowTop();
+    await checkbox.check();
+    const rail = page.getByRole("region", { name: "批量操作" });
+    await rail.getByRole("button", { name: /批量确认/ }).waitFor();
+    const after = await rowTop();
+    if (Math.abs(after - before) > 1) {
+      throw new Error(`首次勾选导致列表移动，视口 ${width}，行位置 ${before} → ${after}`);
+    }
+    if (reducedMotion === "reduce") {
+      const animating = await rail.evaluate((bar) =>
+        bar.getAnimations({ subtree: true }).some(
+          (animation) => animation.playState === "running" && animation.effect.getTiming().duration > 1,
+        ),
+      );
+      if (animating) throw new Error("减少动态效果时批量工具栏仍在播放动画");
+    }
+    if (width <= 900) {
+      await rail.getByRole("button", { name: "更多批量操作" }).click();
+    }
+    await page.getByRole("button", { name: "清除选择" }).click();
+    await rail.waitFor({ state: "hidden" });
+  }
+  await page.emulateMedia({ reducedMotion: null });
+}
+
 const scenarios = [
   { name: "review-normal", path: "/review" },
   { name: "review-filter", path: "/review" },
@@ -578,6 +610,7 @@ try {
             capturedReviewQuery?.review_type === "project_ingest_approval";
         }
         if (scenario.name === "review-actions") {
+          await verifyStableBatchToolbar(page, viewport.width);
           await page
             .getByText("客户交付复盘")
             .locator("xpath=ancestor::tr")

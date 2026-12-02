@@ -1,7 +1,7 @@
 import { AuditTraceButton, AgentCallButton } from "../components/operations/ReadTools";
 import CollectionWorkspace from "../components/CollectionWorkspace";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
-import { ChevronDown, ChevronRight, RefreshCw } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, RefreshCw } from "lucide-react";
 import { fetchAudit, markAuditProcessed } from "../api/admin";
 import { ApiError } from "../api/http";
 import { Link } from "react-router-dom";
@@ -77,6 +77,19 @@ export default function AdminAuditPage() {
   const PAGE_SIZE = 50;
   const listRequest = useRef(0);
   const loadedScope = useRef("");
+  const auditRows = useRef(new Map<string, HTMLTableRowElement>());
+  const focusAfterProcessing = useRef<{ id: string; index: number } | null>(null);
+  const refreshButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const pending = focusAfterProcessing.current;
+    if (!pending || processingId || loading) return;
+    focusAfterProcessing.current = null;
+    const row = auditRows.current.get(pending.id);
+    if (document.activeElement !== document.body && !row?.contains(document.activeElement)) return;
+    const next = items[Math.min(pending.index, items.length - 1)];
+    const target = row ?? (next && auditRows.current.get(next.id));
+    (target?.querySelector<HTMLElement>(".secops-detail-toggle") ?? refreshButton.current)?.focus();
+  }, [items, loading, processingId]);
 
   const loadList = useCallback(
     async (tab: LogTab, pageNum: number) => {
@@ -162,12 +175,39 @@ export default function AdminAuditPage() {
       setProcessingId(event.id);
       setNotice(null);
       try {
+        const currentList = listRequest.current;
         await markAuditProcessed(event.id);
+        if (currentList !== listRequest.current) return;
+        const row = auditRows.current.get(event.id);
+        if (document.activeElement === document.body || row?.contains(document.activeElement)) {
+          focusAfterProcessing.current = {
+            id: event.id,
+            index: items.findIndex((item) => item.id === event.id),
+          };
+        }
         setItems((current) =>
           current.map((item) => (item.id === event.id ? { ...item, is_processed: true } : item)),
         );
         setNotice("异常记录已标记为已处理。");
-        await loadList(activeTab, page);
+        if (window.matchMedia?.("(prefers-reduced-motion: no-preference)").matches) {
+          if (filterProcessed === "unprocessed") {
+            const exit = row?.animate?.([{ opacity: 1 }, { opacity: 0 }], {
+              duration: 150,
+              delay: 250,
+              fill: "forwards",
+            });
+            await exit?.finished.catch(() => {});
+            exit?.cancel();
+          } else {
+            row?.querySelector(".secops-pill")?.animate?.([{ opacity: 0.4 }, { opacity: 1 }], 150);
+          }
+        }
+        if (currentList !== listRequest.current) return;
+        if (filterProcessed === "unprocessed") {
+          setItems((current) => current.filter((item) => item.id !== event.id));
+        }
+        const lastOnPage = filterProcessed === "unprocessed" && items.length === 1 && page > 1;
+        await loadList(activeTab, lastOnPage ? page - 1 : page);
       } catch (reason) {
         if (reason instanceof ApiError && reason.status === 403) setView("governance");
         setError(
@@ -179,7 +219,7 @@ export default function AdminAuditPage() {
         setProcessingId(null);
       }
     },
-    [canProcess, processingId, loading, loadList, activeTab, page],
+    [canProcess, processingId, loading, loadList, activeTab, page, filterProcessed, items],
   );
 
   const logs = items;
@@ -201,7 +241,7 @@ export default function AdminAuditPage() {
             </div>
           )}
           {notice && (
-            <div className="secops-banner is-success" role="status">
+            <div className="audit-process-announcement" role="status">
               {notice}
             </div>
           )}
@@ -276,6 +316,7 @@ export default function AdminAuditPage() {
                         onClick={() => {
                           void loadList(activeTab, page);
                         }}
+                        ref={refreshButton}
                         disabled={loading || Boolean(processingId)}
                       >
                         <RefreshCw size={13} aria-hidden="true" /> {loading ? "刷新中…" : "刷新"}
@@ -329,6 +370,10 @@ export default function AdminAuditPage() {
                       {logs.map((item) => (
                         <Fragment key={item.id}>
                           <tr
+                            ref={(row) => {
+                              if (row) auditRows.current.set(item.id, row);
+                              else auditRows.current.delete(item.id);
+                            }}
                             className={
                               activeTab === "exception" &&
                               !item.is_processed &&
@@ -377,6 +422,7 @@ export default function AdminAuditPage() {
                                 <span
                                   className={`secops-pill ${item.is_processed ? "is-done" : "is-pending"}`}
                                 >
+                                  {item.is_processed && <Check size={12} aria-hidden="true" />}{" "}
                                   {item.is_processed ? "已处理" : "未处理"}
                                 </span>
                               ) : (

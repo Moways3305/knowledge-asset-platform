@@ -348,6 +348,28 @@ describe("KnowledgeDetailPage", () => {
     expect(visibleText).not.toContain("documentServerUrl");
   });
 
+  it("closes a pending preview and ignores the late permission response", async () => {
+    vi.mocked(fetchKnowledgeDetail).mockResolvedValue(baseAsset);
+    let reject!: (reason: Error) => void;
+    vi.mocked(issuePreview).mockReturnValue(
+      new Promise((_, rejectRequest) => {
+        reject = rejectRequest;
+      }),
+    );
+    renderDetail();
+    const trigger = await screen.findByRole("button", { name: "预览原文" });
+    trigger.focus();
+    fireEvent.click(trigger);
+    const dialog = screen.getByRole("dialog", { name: "原文预览" });
+    expect(within(dialog).getByRole("button", { name: "关闭预览" })).toHaveFocus();
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    expect(trigger).toHaveFocus();
+    await act(async () => reject(new ApiError(403, "过期")));
+    expect(screen.queryByRole("dialog", { name: "原文预览" })).not.toBeInTheDocument();
+    expect(fetchPreviewEntry).not.toHaveBeenCalled();
+    expect(fetchKnowledgeDetail).toHaveBeenCalledTimes(1);
+  });
+
   it.each(["issue", "entry"])("refreshes revoked access after %s denies preview", async (stage) => {
     vi.mocked(fetchKnowledgeDetail)
       .mockResolvedValueOnce(baseAsset)

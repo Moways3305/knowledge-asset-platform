@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { focusFeedbackTarget } from "../utils/focusFeedbackTarget";
 import { Link } from "react-router-dom";
 import { ApiError } from "../api/http";
 import {
@@ -29,6 +30,8 @@ const statusLabel: Record<string, string> = {
 const message = (error: unknown) =>
   error instanceof ApiError ? error.message : "操作失败，请刷新状态后重试。";
 
+const comparisonFields = ["version", "directory", "summary"] as const;
+
 export default function KnowledgeVersionPanel({
   assetId,
   onReplaced,
@@ -51,6 +54,8 @@ export default function KnowledgeVersionPanel({
   const [taskId, setTaskId] = useState<string | null>(null);
   const [left, setLeft] = useState("");
   const [right, setRight] = useState("");
+  const firstDifference = useRef<HTMLHeadingElement>(null);
+  const comparisonRequest = useRef(0);
   const [diff, setDiff] = useState<VersionComparison | null>(null);
   const [snapshot, setSnapshot] = useState<VersionComparison["left"] | null>(null);
   const [candidate, setCandidate] = useState<{ id: string; stamp: string } | null>(null);
@@ -80,12 +85,22 @@ export default function KnowledgeVersionPanel({
       active = false;
     };
   }, [assetId]);
+  useEffect(() => {
+    if (diff) focusFeedbackTarget(firstDifference.current);
+  }, [diff]);
+  useEffect(
+    () => () => {
+      comparisonRequest.current += 1;
+    },
+    [assetId, open],
+  );
   async function refresh() {
     const value = await fetchVersionHistory(assetId);
     setState(value);
     historyLoadedRef.current?.(value);
     return value;
   }
+  const firstChangedField = comparisonFields.find((key) => diff?.changed_fields.includes(key));
   if (!state)
     return error ? (
       <div className="knowledge-versions">
@@ -324,6 +339,7 @@ export default function KnowledgeVersionPanel({
           <label>
             原版本
             <select
+              disabled={busy}
               aria-label="原版本"
               value={left}
               onChange={(e) => {
@@ -342,6 +358,7 @@ export default function KnowledgeVersionPanel({
           <label>
             新版本
             <select
+              disabled={busy}
               aria-label="新版本"
               value={right}
               onChange={(e) => {
@@ -363,10 +380,12 @@ export default function KnowledgeVersionPanel({
             onClick={async () => {
               setBusy(true);
               setError(null);
+              const request = ++comparisonRequest.current;
               try {
-                setDiff(await compareVersions(assetId, left, right));
+                const result = await compareVersions(assetId, left, right);
+                if (request === comparisonRequest.current) setDiff(result);
               } catch (e) {
-                setError(message(e));
+                if (request === comparisonRequest.current) setError(message(e));
               } finally {
                 setBusy(false);
               }
@@ -378,9 +397,9 @@ export default function KnowledgeVersionPanel({
         {diff && (
           <div className="knowledge-version-diff">
             <p>{diff.scope}</p>
-            {(["version", "directory", "summary"] as const).map((key) => (
+            {comparisonFields.map((key) => (
               <div key={key}>
-                <h4>
+                <h4 tabIndex={-1} ref={key === firstChangedField ? firstDifference : undefined}>
                   {{ version: "版本", directory: "正式目录", summary: "可见摘要" }[key]} ·{" "}
                   {diff.changed_fields.includes(key) ? "有变化" : "无可见变化"}
                 </h4>

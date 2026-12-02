@@ -191,7 +191,7 @@ function OfficePreview({ entry }: { entry: PreviewEntryVM }) {
   })();
 
   return (
-    <div className="preview-modal-frame-wrap">
+    <div className={`preview-modal-frame-wrap${phase === "ready" ? " is-preview-ready" : ""}`}>
       <div id={holderId} className="preview-modal-frame" aria-label="原文在线预览" />
       {isSameOrigin ? (
         <div className="preview-modal-failure" role="alert">
@@ -255,17 +255,44 @@ function LightPreview({ entry }: { entry: PreviewEntryVM }) {
 
   if (renderType === "image") {
     return (
-      <div className="preview-modal-frame-wrap preview-image-wrap">
-        <img className="preview-image" src={fileUrl} alt={entry.documentTitle || "图片预览"} />
-      </div>
+      <ImagePreview key={fileUrl} fileUrl={fileUrl} title={entry.documentTitle || "图片预览"} />
     );
   }
 
   if (renderType === "markdown" || renderType === "text") {
-    return <LightTextPreview entry={entry} />;
+    return (
+      <div className="preview-modal-frame-wrap preview-text-container">
+        <LightTextPreview key={fileUrl} entry={entry} />
+      </div>
+    );
   }
 
   return <OfficePreview entry={entry} />;
+}
+
+function ImagePreview({ fileUrl, title }: { fileUrl: string; title: string }) {
+  const [phase, setPhase] = useState<"loading" | "ready" | "error">("loading");
+  return (
+    <div className="preview-modal-frame-wrap preview-image-wrap">
+      <img
+        className={`preview-image${phase === "ready" ? " is-preview-ready" : ""}`}
+        src={fileUrl}
+        alt={title}
+        onLoad={() => setPhase("ready")}
+        onError={() => setPhase("error")}
+      />
+      {phase === "loading" && (
+        <div className="preview-modal-loading preview-entry-pending" role="status">
+          正在打开图片…
+        </div>
+      )}
+      {phase === "error" && (
+        <div className="preview-modal-failure" role="alert">
+          图片读取失败，请关闭后重试。
+        </div>
+      )}
+    </div>
+  );
 }
 
 function LightTextPreview({ entry }: { entry: PreviewEntryVM }) {
@@ -301,7 +328,7 @@ function LightTextPreview({ entry }: { entry: PreviewEntryVM }) {
     return <div className="preview-modal-loading">正在读取原文…</div>;
   }
   return (
-    <div className="preview-modal-frame-wrap preview-text-wrap">
+    <div className="preview-modal-frame-wrap preview-text-wrap is-preview-ready">
       {entry.renderType === "markdown" ? (
         <MarkdownView text={text} />
       ) : (
