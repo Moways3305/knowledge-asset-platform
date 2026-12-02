@@ -235,17 +235,21 @@ async def update_rule(
     if rule is None:
         raise _denied(404, "agent_registry_not_found", "接入注册不存在")
 
-    if rule.is_mcp_oauth_grant and (
-        req.enabled is not False
-        or req.capability is not None
+    changes_credential = (
+        req.capability is not None
         or req.regenerate_token
         or req.allowed_scope is not None
         or req.allowed_project_id is not None
         or req.max_confidentiality_level is not None
         or req.max_ai_access_level is not None
-    ):
+    )
+    if rule.is_mcp_oauth_grant and (req.enabled is not False or changes_credential):
         raise _denied(
             409, "oauth_grant_requires_consent", "OAuth 权限和凭证须由本人重新授权；管理员仅可停用"
+        )
+    if rule.is_self_service and changes_credential:
+        raise _denied(
+            409, "personal_connector_requires_consent", "个人连接器跟随账号权限，凭证由本人签发"
         )
 
     changed: dict = {}

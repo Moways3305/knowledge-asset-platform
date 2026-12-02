@@ -8,7 +8,7 @@
   （original_requires_request）；审批通过的
   active access_grant 经 `decide(..., has_original_grant=True)` 在运行时放行原文层
   （source=access_grant，需审计），过期 / 撤销立即失效。
-- 在职业务用户可直接人工预览公司库 L1–L4 原文；Agent 渠道与跨项目原文仍按原有授权判断。
+- 个人连接器复用绑定账号的权限判断。独立 Agent 使用 Agent 渠道判断。
 - A4 的原文边界仅对 access_channel=agent 生效（human 不因 A4 自动拒绝），授权不绕过 A4。
 - archived / deprecated 资产读侧默认不可发现（asset_not_active）。
 """
@@ -204,7 +204,6 @@ def _base_profile(
     )
 
     if scope == KnowledgeScope.company.value:
-        # 公司库的人工复用权限独立于 Agent。L5 已在上方单独判定。
         if caller.can_discover_l5 or (
             channel == AccessChannel.human
             and level in {"L1", "L2", "L3", "L4"}
@@ -243,10 +242,7 @@ def _build_profile(
     `decide()` 放行之后再判，授权不绕过）。
     """
     profile = _base_profile(caller, asset, channel)
-    if profile.max_layer == AccessLayer.summary and (
-        has_original_grant
-        or (channel == AccessChannel.bound_workbuddy and knowledge_delegate_allowed(caller, asset))
-    ):
+    if profile.max_layer == AccessLayer.summary and has_original_grant:
         return replace(
             profile,
             max_layer=AccessLayer.original,
@@ -272,6 +268,10 @@ def decide(
     A4 边界：access_channel=agent 请求 original 且资产 ai_access_level=A4 时拒绝。
     `has_original_grant` 由调用方按 active access_grants 查得后传入（运行时联动）。
     """
+    # The transport remains available to the caller for auditing. A personal connection
+    # uses exactly the same authority as an interactive read for every access layer.
+    if channel == AccessChannel.bound_workbuddy:
+        channel = AccessChannel.human
     profile = _build_profile(caller, asset, channel, has_original_grant)
     max_rank = layer_rank(profile.max_layer)
     req_rank = layer_rank(layer)

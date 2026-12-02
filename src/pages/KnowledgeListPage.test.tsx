@@ -254,7 +254,15 @@ describe("KnowledgeListPage reference implementation", () => {
           relevance_score: 0.9,
         },
       ],
-      citations: [],
+      citations: [
+        {
+          asset_id: restrictedAsset.id,
+          citation_order: 1,
+          asset_title: "参考资料",
+          snippet: "方法出自项目复盘",
+          used_access_layer: "summary",
+        },
+      ],
       scope: "all",
     } as never);
     renderPage("/knowledge?search=global");
@@ -267,7 +275,37 @@ describe("KnowledgeListPage reference implementation", () => {
     expect(reference).toHaveAttribute("rel", "noopener noreferrer");
     expect(screen.getByText("可复用的安全结论")).toBeInTheDocument();
     expect(screen.getByText("资料在新标签页打开，当前检索结果会保留。")).toBeInTheDocument();
+    const locate = screen.getByRole("button", { name: "查看依据" });
+    fireEvent.click(locate);
+    expect(screen.getByText("方法出自项目复盘").closest("li")).toHaveFocus();
+    fireEvent.click(screen.getByRole("button", { name: "返回对应结果" }));
+    expect(locate).toHaveFocus();
     expect(searchKnowledge).toHaveBeenCalledTimes(1);
+  });
+
+  it("focuses a newly created directory once and consumes the navigation hint", async () => {
+    render(
+      <MemoryRouter
+        initialEntries={[
+          {
+            pathname: "/knowledge",
+            search: "?scope=company&directory_key=company.methodology",
+            state: { createdDirectory: "company.methodology", fromProject: true },
+          },
+        ]}
+      >
+        <KnowledgeListPage />
+        <LocationStateProbe />
+      </MemoryRouter>,
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "01 公司方法论" })).toHaveFocus(),
+    );
+    await waitFor(() =>
+      expect(screen.getByLabelText("detail navigation state")).toHaveTextContent(
+        '{"fromProject":true}',
+      ),
+    );
   });
 
   it("restores applied directory filters and pages on browser back and forward", async () => {

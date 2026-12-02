@@ -1,18 +1,6 @@
+import { Check, CircleAlert, LoaderCircle } from "lucide-react";
+
 export type BatchTaskState = "waiting" | "processing" | "success" | "failed";
-
-const progressByState: Record<BatchTaskState, number> = {
-  waiting: 0,
-  processing: 50,
-  success: 100,
-  failed: 100,
-};
-
-const labelByState: Record<BatchTaskState, string> = {
-  waiting: "等待",
-  processing: "处理中",
-  success: "成功",
-  failed: "失败",
-};
 
 export default function BatchTaskProgress({
   state,
@@ -21,16 +9,19 @@ export default function BatchTaskProgress({
   state: BatchTaskState;
   actionLabel?: string;
 }) {
-  const label = labelByState[state];
+  const label = {
+    waiting: "等待",
+    processing: "处理中",
+    failed: "失败",
+    success: actionLabel === "批量拒绝" ? "已拒绝" : "已确认",
+  }[state];
+  const Icon = { waiting: null, processing: LoaderCircle, success: Check, failed: CircleAlert }[
+    state
+  ];
   return (
     <span className={`upload77-batch-progress is-${state}`}>
-      <progress
-        aria-label={`${actionLabel}进度：${label}`}
-        max={100}
-        value={progressByState[state]}
-      />
-      <span className="upload77-batch-state" role="status">
-        {label}
+      <span className="upload77-batch-state" aria-label={`${actionLabel}：${label}`}>
+        {Icon && <Icon size={14} aria-hidden="true" />} {label}
       </span>
     </span>
   );

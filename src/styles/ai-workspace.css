@@ -1691,3 +1691,7 @@
   color: var(--aw-muted);
   font-size: 12px;
 }
+
+.aw-copy-success {
+  color: var(--color-success, #19734b);
+}

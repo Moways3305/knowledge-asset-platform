@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { fetchVisitedTitles } from "../api/knowledge";
 import { visitKey, visitedIds } from "../utils/recentKnowledge";
 import {
@@ -13,7 +13,8 @@ import {
   Upload,
   UserRound,
 } from "lucide-react";
-import { Link } from "react-router-dom";
+import { focusFeedbackTarget } from "../utils/focusFeedbackTarget";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { can } from "../auth/permissions";
 import AccessExplanationDrawer from "../components/AccessExplanationDrawer";
 import { ActionGroup } from "../components/ActionLayout";
@@ -172,6 +173,24 @@ export default function KnowledgeListPage() {
     requestError,
   } = useKnowledgeList();
 
+  const location = useLocation();
+  const navigate = useNavigate();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const breadcrumb = useRef<HTMLSpanElement>(null);
+  const createdDirectory = location.state?.createdDirectory;
+  useEffect(() => {
+    if (!createdDirectory || directory?.directory_key !== createdDirectory || !heading.current)
+      return;
+    focusFeedbackTarget(heading.current, breadcrumb.current);
+    breadcrumb.current?.scrollIntoView?.({ block: "nearest", inline: "end", behavior: "instant" });
+    const state = { ...location.state };
+    delete state.createdDirectory;
+    void navigate(location.pathname + location.search + location.hash, {
+      replace: true,
+      state,
+      preventScrollReset: true,
+    });
+  }, [createdDirectory, directory?.directory_key, location, navigate]);
   const historyKey = visitKey(authMe);
   return (
     <ProductPage className="kbl-page">
@@ -453,7 +472,9 @@ export default function KnowledgeListPage() {
                   {directory && (
                     <>
                       <ChevronRight size={14} aria-hidden="true" />
-                      <span aria-current="page">{directory.name}</span>
+                      <span ref={breadcrumb} aria-current="page">
+                        {directory.name}
+                      </span>
                     </>
                   )}
                 </nav>
@@ -465,7 +486,7 @@ export default function KnowledgeListPage() {
                       {showGlobalSearch ? <Search size={24} /> : <FolderOpen size={24} />}
                     </span>
                     <div>
-                      <h2>
+                      <h2 ref={heading} tabIndex={-1}>
                         {directory?.name ??
                           (showGlobalSearch
                             ? "查找知识与经验"
@@ -657,6 +678,28 @@ export default function KnowledgeListPage() {
                               </h3>
                               <p>{card.one_liner || card.detailed || "暂无可展示的安全摘要"}</p>
                               <span>相关度 {Math.round(card.relevance_score * 100)}%</span>
+                              {semanticResult.citations.some(
+                                (citation) => citation.asset_id === card.asset_id,
+                              ) && (
+                                <button
+                                  className="kbl-evidence-link"
+                                  type="button"
+                                  id={`result-source-${card.asset_id}`}
+                                  onClick={() => {
+                                    const first = semanticResult.citations.find(
+                                      (citation) => citation.asset_id === card.asset_id,
+                                    );
+                                    if (first)
+                                      focusFeedbackTarget(
+                                        document.getElementById(
+                                          `source-${first.asset_id}-${first.citation_order}`,
+                                        ),
+                                      );
+                                  }}
+                                >
+                                  查看依据
+                                </button>
+                              )}
                             </article>
                           ))}
                           {semanticResult.citations.length > 0 && (
@@ -664,7 +707,11 @@ export default function KnowledgeListPage() {
                               <h3>引用</h3>
                               <ol>
                                 {semanticResult.citations.map((citation) => (
-                                  <li key={`${citation.asset_id}-${citation.citation_order}`}>
+                                  <li
+                                    key={`${citation.asset_id}-${citation.citation_order}`}
+                                    id={`source-${citation.asset_id}-${citation.citation_order}`}
+                                    tabIndex={-1}
+                                  >
                                     <strong>{citation.asset_title}</strong>
                                     {citation.snippet && <p>{citation.snippet}</p>}
                                     <small>
@@ -672,6 +719,23 @@ export default function KnowledgeListPage() {
                                         ? "授权原文证据"
                                         : "安全摘要证据"}
                                     </small>
+                                    {semanticResult.cards.some(
+                                      (card) => card.asset_id === citation.asset_id,
+                                    ) && (
+                                      <button
+                                        className="kbl-evidence-link"
+                                        type="button"
+                                        onClick={() =>
+                                          focusFeedbackTarget(
+                                            document.getElementById(
+                                              `result-source-${citation.asset_id}`,
+                                            ),
+                                          )
+                                        }
+                                      >
+                                        返回对应结果
+                                      </button>
+                                    )}
                                   </li>
                                 ))}
                               </ol>

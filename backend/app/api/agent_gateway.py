@@ -39,7 +39,7 @@ from app.schemas.external_agent import (
     AgentProjectsResponse,
     AgentToolSearchRequest,
 )
-from app.schemas.permission import AccessChannel, CallerContext
+from app.schemas.permission import CallerContext
 from app.schemas.search import SearchFilters, SearchRequest, SearchResponse
 from app.services import agent_registry, agent_workbench, discoverable_projects
 from app.services import directories as directory_service
@@ -126,7 +126,7 @@ async def knowledge_search(
         scope=effective_scope,
         intent=req.intent,
         filters=SearchFilters(**effective_filters),
-        want_original=False,  # agent-gateway 永不取原文
+        want_original=False,  # 检索只返回卡片或受控答案，正文另走 /content。
         asset_id=None,
     )
     if search_req.filters.project_id is not None:
@@ -146,7 +146,7 @@ async def knowledge_search(
         weknora=weknora,
         llm=llm,
         trace_id=get_trace_id(request),
-        channel=AccessChannel.agent,
+        channel=gateway.content_channel(rule),
         asset_guard=lambda asset: gateway.asset_within_ceiling(rule, asset),
         allow_cross_project=True,
     )
@@ -196,7 +196,7 @@ async def list_accessible_projects(
 
 # ---------------------------------------------------------------------------
 # 只读工作台工具：全部经 require_bound_caller，仅安全白名单字段，绝不写。
-# caller 由 token 绑定解析；权限走 decide() + 注册行天花板。无原文 / 文件 / 预览 URL。
+# caller 由 token 绑定解析；只有 /content 在重新校验原文权限后返回正文文本。
 # ---------------------------------------------------------------------------
 @router.get("/todos", response_model=WorkbenchTodosResponse)
 async def list_my_todos(

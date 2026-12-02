@@ -162,6 +162,24 @@ async def test_external_notification_delivery_filters_legacy_values(db_session, 
     assert PHONE not in sent and EMAIL not in sent
 
 
+def test_model_audit_only_preserves_canonical_refs_in_their_designated_field():
+    from app.services.audit import _sanitize_extra
+
+    ref = "a" * 48 + "1234567890123456"
+    payload = {"model_ref": ref, "note": ref, "nested": {"model_ref": ref}, "api_key": ref}
+    safe = _sanitize_extra(payload, "model_connection")
+    assert safe["model_ref"] == ref
+    assert ref not in safe["note"] and ref not in safe["nested"]["model_ref"]
+    assert "api_key" not in safe
+    assert ref not in _sanitize_extra(payload, "project")["model_ref"]
+    assert PHONE not in _sanitize_extra({"model_ref": PHONE}, "model_connection")["model_ref"]
+    assert _sanitize_extra({"model_ref": None}, "content_generation_settings") == {
+        "model_ref": None
+    }
+    assignment = {"external_llm_default_ref": ref}
+    assert _sanitize_extra(assignment, "model_usage_assignments") == assignment
+
+
 def test_audit_write_and_historical_projection_share_personal_redaction():
     from app.services.audit import _sanitize
 

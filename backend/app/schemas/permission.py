@@ -46,7 +46,7 @@ class AccessChannel(str, Enum):
 
     human = "human"
     agent = "agent"
-    # 仅由服务端绑定的自助连接使用。保留其账号授权，不继承站内新增的人工预览权限。
+    # 本人授权的连接来源，用于审计。业务权限与该用户在网页上的权限一致。
     bound_workbuddy = "bound_workbuddy"
 
 

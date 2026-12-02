@@ -872,6 +872,7 @@ function ProjectKnowledgeWorkspace({
                   </div>
                 )}
                 <BulkSelectionRail
+                  idleLabel={`本页 ${result.items.length} 份资料`}
                   selectedCount={selectedAssets.length}
                   pageSelectedCount={selectedPageAssets.length}
                   matchingCount={matchingSelectableAssets?.length ?? selectedPageAssets.length}

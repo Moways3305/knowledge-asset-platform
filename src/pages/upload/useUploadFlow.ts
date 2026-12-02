@@ -64,6 +64,7 @@ export type {
 // 全部状态、AI 结果轮询、人工校正字段、确认入库与重置逻辑。页面本体只消费此 hook、
 // 做步骤路由与顶层 state 传递；展示拆到 UploadStepA / UploadStepB / UploadConfirmPanel。
 export function useUploadFlow() {
+  const [batchTaskIds, setBatchTaskIds] = useState<string[]>([]);
   const [activePath, setActivePath] = useState<PathBranch>("b");
 
   // PBC-38：入库模型选择（默认平台推荐 embedding/rerank；缺默认时禁用提交）。
@@ -244,6 +245,7 @@ export function useUploadFlow() {
       batchRunRef.current = runId;
       setBatchBusy(true);
       setBatchOperation("confirm");
+      setBatchTaskIds(tasks.map((task) => task.id));
       setBatchErrors((previous) => {
         const next = { ...previous };
         tasks.forEach((task) => delete next[task.id]);
@@ -550,6 +552,7 @@ export function useUploadFlow() {
       batchRunRef.current = runId;
       setBatchBusy(true);
       setBatchOperation("reject");
+      setBatchTaskIds(tasks.map((task) => task.id));
       setBatchErrors((previous) => {
         const next = { ...previous };
         tasks.forEach((task) => delete next[task.id]);
@@ -721,6 +724,7 @@ export function useUploadFlow() {
   const handleReset = useCallback(() => {
     resetConfirmation();
     cancelIntakeRuns();
+    setBatchTaskIds([]);
     batchRunRef.current = null;
     setBatchBusy(false);
     setBatchOperation(null);
@@ -811,6 +815,13 @@ export function useUploadFlow() {
   const sourceFile = activePath === "a" ? selectedTaskName : fileName;
   const hasFile = flowState !== "idle";
 
+  const batchStates = batchTaskIds.map((id) => batchStatus[id]);
+  const failedCount = batchStates.filter((state) => state === "failed").length;
+  const processedCount = failedCount + batchStates.filter((state) => state === "success").length;
+  const batchProgressLabel =
+    batchStates.length && batchStates.every(Boolean)
+      ? `已处理 ${processedCount}/${batchStates.length}，${failedCount} 项失败`
+      : "";
   return {
     activePath,
     switchPath,
@@ -873,6 +884,7 @@ export function useUploadFlow() {
     handleSelectPendingTask,
     batchSelection,
     updateContext,
+    batchProgressLabel,
     batchStatus,
     batchBusy,
     batchOperation,

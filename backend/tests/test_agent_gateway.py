@@ -311,6 +311,23 @@ async def test_bearer_bound_dual_role_user_keeps_business_identity(client, db_se
     assert str(KA_COMPANY_L2) in {card["asset_id"] for card in response.json()["cards"]}
 
 
+@pytest.mark.parametrize("intent", ["search", "qa"])
+async def test_personal_connector_search_card_matches_web_access(client, db_session, intent):
+    await _insert_rule(db_session, self_service=True)
+    _install([_doc(KA_COMPANY_L2, _COMPANY_KB, "公司业务知识")])
+    body = {"query": "业务", "intent": intent, "scope": "company"}
+    web = await client.post(
+        "/api/v1/knowledge/search", headers={"X-Dev-User-Id": str(USER_CONSULTANT)}, json=body
+    )
+    response = await client.post(SEARCH, headers=_bearer(), json=body)
+    assert web.status_code == response.status_code == 200
+    web_access = {card["asset_id"]: card["can_view_original"] for card in web.json()["cards"]}
+    access = {card["asset_id"]: card["can_view_original"] for card in response.json()["cards"]}
+    assert access == web_access
+    assert access[str(KA_COMPANY_L2)] is True
+    assert response.json()["original"] is None
+
+
 async def test_client_supplied_user_id_is_ignored(client, db_session):
     """带 X-Platform-User-Id 也不能改变 caller（仍为绑定用户），不能冒充。"""
     await _insert_rule(db_session)

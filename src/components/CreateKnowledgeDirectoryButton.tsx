@@ -68,7 +68,7 @@ export default function CreateKnowledgeDirectoryButton({
       setOpen(false);
       const query = new URLSearchParams({ scope, directory_key: created.directory_key });
       if (projectId) query.set("project_id", projectId);
-      navigate(`/knowledge?${query}`);
+      navigate(`/knowledge?${query}`, { state: { createdDirectory: created.directory_key } });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "目录创建失败，请重试。");
     } finally {

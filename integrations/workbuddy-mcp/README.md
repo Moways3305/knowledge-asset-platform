@@ -97,13 +97,21 @@ Workbench (PBC-37):
 - `kap_list_pending_reviews(limit?)` → review items I can act on / see.
 - `kap_list_original_access_requests(box="mine"|"inbox", limit?)` → original-access requests.
 
+When a credential is limited to a library or project, task lists, review queues, original-access
+requests, and their counts include only items within that scope.
+
 The bridge also exposes `kap_list_my_personal_knowledge`,
 `kap_list_accessible_knowledge`, `kap_get_knowledge_detail`, `kap_get_knowledge_content`, and
 `kap_list_tags`. The registered tool definitions in `src/workbuddy_mcp/server.py` are authoritative.
 
 All permission, desensitization, and audit happen server-side. **No original-file download, no
 preview URL, no write tools in this compatibility package.** `kap_get_knowledge_content` returns
-paginated current-version text only after a fresh original-access permission check;
+paginated current-version text only after a fresh original-access permission check. Personal
+connections use the bound account's current business role, project memberships, and document
+grants. Changes take effect on the next request. An older token explicitly issued for one
+library or project keeps that restriction until the owner replaces it with a new personal token.
+Use the search card's `asset_id`, then follow `next_offset` while `has_more` is true.
+Independent service credentials retain their own access limits. A flag such as
 `can_view_original=true` in a prior summary never substitutes for that check. Backend errors surface as a single safe message
 (no internal ids / denied_reason / trace / token / URL). Dify stays as a separate legacy adapter
 and is unaffected.

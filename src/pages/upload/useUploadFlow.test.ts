@@ -2003,6 +2003,7 @@ describe("useUploadFlow model selection (PBC-38)", () => {
     act(() => {
       batch = result.current.handleBatchConfirm([a, b], "personal");
     });
+    expect(result.current.batchProgressLabel).toBe("已处理 0/2，0 项失败");
     expect(result.current.batchStatus["task-a"]).toBe("processing");
     expect(ingest.fetchIngestAiResult).toHaveBeenCalledTimes(1);
     expect(ingest.fetchIngestAiResult).toHaveBeenLastCalledWith("task-a");
@@ -2022,6 +2023,7 @@ describe("useUploadFlow model selection (PBC-38)", () => {
     );
     expect(result.current.batchStatus["task-a"]).toBe("failed");
     expect(result.current.batchStatus["task-b"]).toBe("success");
+    expect(result.current.batchProgressLabel).toBe("已处理 2/2，1 项失败");
     expect(result.current.localUploadQueue.map((item) => item.ingestTaskId)).toEqual(["task-a"]);
     expect(result.current.batchSelection).toEqual(["task-a"]);
     expect(result.current.batchErrors["task-a"]).toBe("规范名过长，请缩短主题或适用对象");

@@ -228,7 +228,7 @@ def kap_search_knowledge(
     project_id: str | None = None,
     ctx: Context | None = None,
 ) -> object:
-    """检索 KAP 知识，返回安全摘要卡片（按调用人权限裁剪 + 脱敏）。"""
+    """检索可见资料并返回摘要卡片。需要原文时，用卡片的 asset_id 调用 kap_get_knowledge_content。"""
     return _search_tool(
         query,
         scope,
@@ -345,7 +345,7 @@ def kap_get_knowledge_content(
     max_chars: int = 4000,
     ctx: Context | None = None,
 ) -> object:
-    """逐次实时校验原文权后读取文本；有限状态会说明不可读原因，每页最多 8000 字符。"""
+    """读取当前版本的正文。每页重新校验原文权；has_more 为真时用 next_offset 读取下一页。"""
     return _knowledge_content_tool(asset_id, offset, max_chars, bearer=_read_bearer(ctx))
 
 
