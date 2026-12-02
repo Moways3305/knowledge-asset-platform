@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import datetime
 
@@ -165,6 +166,27 @@ def _sanitize(value, *, target_type=None):
     return value
 
 
+_MODEL_REF_FIELDS = {
+    "content_generation_model": "model_ref",
+    "content_generation_settings": "model_ref",
+    "model_connection": "model_ref",
+    "model_usage_assignments": "external_llm_default_ref",
+}
+
+
+def _sanitize_extra(extra: dict | None, target_type: str | None) -> dict | None:
+    if not extra:
+        return extra
+    safe = _sanitize(extra)
+    field = _MODEL_REF_FIELDS.get(target_type)
+    if field is not None and field in safe:
+        # A model reference is a SHA-256 HMAC and may contain long digit runs.
+        ref = extra[field]
+        if isinstance(ref, str) and re.fullmatch(r"[0-9a-f]{64}", ref):
+            safe[field] = ref
+    return safe
+
+
 def _company_role_snapshot(caller: CallerContext) -> str | None:
     """取调用人 active 公司角色中的治理代表角色（boss>director>consultant>admin）。"""
     for role in _COMPANY_ROLE_PRIORITY:
@@ -223,7 +245,7 @@ async def record_event(
         merged_extra.setdefault("actor_company_roles", all_roles)
     if risk_level is not None:
         merged_extra["risk_level"] = risk_level
-    merged_extra = _sanitize(merged_extra)
+    merged_extra = _sanitize_extra(merged_extra, target_type)
 
     event = AuditEvent(
         log_type=log_type.value,
@@ -265,7 +287,7 @@ async def record_system_event(
     merged_extra: dict = dict(extra or {})
     if risk_level is not None:
         merged_extra["risk_level"] = risk_level
-    merged_extra = _sanitize(merged_extra)
+    merged_extra = _sanitize_extra(merged_extra, target_type)
     event = AuditEvent(
         log_type=log_type.value,
         actor_user_id=None,  # 系统作业无业务发起人
@@ -393,7 +415,7 @@ def _to_out(event: AuditEvent, view: str, names: dict[uuid.UUID, str]) -> AuditE
             created_at=event.created_at,
             before_snapshot=_sanitize(event.before_snapshot, target_type=event.target_type),
             after_snapshot=_sanitize(event.after_snapshot, target_type=event.target_type),
-            extra=_sanitize(event.extra),
+            extra=_sanitize_extra(event.extra, event.target_type),
         )
 
     # admin 元数据视图：不回快照；extra 仅安全子集；L5 事件隐藏 target_id。
@@ -419,7 +441,7 @@ def _to_out(event: AuditEvent, view: str, names: dict[uuid.UUID, str]) -> AuditE
         created_at=event.created_at,
         before_snapshot=None,
         after_snapshot=None,
-        extra=_sanitize(safe_extra) or None,
+        extra=_sanitize_extra(safe_extra, event.target_type) or None,
     )
 
 

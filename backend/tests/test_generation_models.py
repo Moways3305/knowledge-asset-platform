@@ -12,11 +12,13 @@ from app.models.audit import AuditEvent
 from app.models.generation_model import ContentGenerationModel
 from app.seed.dev_seed import USER_ADMIN_ONLY, USER_CONSULTANT
 from app.services import generation_models
+from app.services.audit import _to_out
 from app.services.llm_client import LLMClient, LLMError, NullLLMClient
 
 BASE = "/api/v1/admin/generation"
 SECRET = "SECRET-LIKE-generation-key"
 URL = "https://generation.example.test/v1"
+REF_WITH_DIGIT_RUN = "55a4006f46c2d6bd6a624927d870509942046555a865f08c721667e57bebb8a8"
 
 
 def _hdr(user_id):
@@ -43,7 +45,10 @@ async def _create(client, **overrides):
     )
 
 
-async def test_admin_create_default_encrypts_secrets_and_returns_safe_fields(client, db_session):
+async def test_admin_create_default_encrypts_secrets_and_returns_safe_fields(
+    client, db_session, monkeypatch
+):
+    monkeypatch.setattr(generation_models, "_model_ref", lambda _: REF_WITH_DIGIT_RUN)
     response = await _create(client)
     assert response.status_code == 201
     body = response.json()
@@ -71,7 +76,8 @@ async def test_admin_create_default_encrypts_secrets_and_returns_safe_fields(cli
         )
     ).scalar_one()
     serialized = json.dumps(event.extra)
-    assert body["model_ref"] in serialized
+    assert body["model_ref"] == event.extra["model_ref"] == REF_WITH_DIGIT_RUN
+    assert _to_out(event, "governance", {}).extra["model_ref"] == REF_WITH_DIGIT_RUN
     assert SECRET not in serialized
     assert URL not in serialized
 
