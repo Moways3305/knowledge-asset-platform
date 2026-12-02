@@ -193,7 +193,7 @@ async def seed(data):
             ProjectMember(
                 project_id=project_id,
                 user_id=users["consultant"]["id"],
-                project_role="consultant",
+                project_role="project_manager",
                 status="active",
             )
         )
@@ -403,7 +403,7 @@ async def exercise(users, fixtures, cert_path, process, *, upload_flow=False):
             "admin": set(),
         }
         originals = {
-            "consultant": {"personal_consultant", "project"},
+            "consultant": {"company", "personal_consultant", "project"},
             "boss": {"company", "classified", "personal_boss"},
             "admin": set(),
         }
@@ -506,9 +506,9 @@ async def exercise(users, fixtures, cert_path, process, *, upload_flow=False):
 
         # A real authorization request/approval/revocation cycle, not direct grant seeding.
         consultant, boss, admin = (clients[r] for r in ("consultant", "boss", "admin"))
-        company = fixtures["company"]
-        request = await consultant.post(
-            f"/api/v1/knowledge/{company['id']}/original-access/request",
+        project = fixtures["project"]
+        request = await boss.post(
+            f"/api/v1/knowledge/{project['id']}/original-access/request",
             json={"reason": "虚构验收"},
         )
         check(
@@ -519,35 +519,35 @@ async def exercise(users, fixtures, cert_path, process, *, upload_flow=False):
         approval_path = f"/api/v1/original-access/requests/{request_id}/approve"
         denied = await admin.post(approval_path, json={})
         check("kap_admin_cannot_approve_business_access", denied.status_code == 403)
-        approved = await boss.post(approval_path, json={"note": "虚构验收授权"})
+        approved = await consultant.post(approval_path, json={"note": "虚构验收授权"})
         check(
-            "kap_governance_approves_access",
+            "kap_project_manager_approves_access",
             approved.status_code == 200 and approved.json().get("status") == "approved",
         )
         grant_id = approved.json()["grant"]["grant_id"]
         search = {
             "query": "星舟检修",
-            "scope": "company",
+            "scope": "project",
             "intent": "search",
             "want_original": True,
-            "asset_id": company["id"],
+            "asset_id": project["id"],
         }
-        granted = await consultant.post("/api/v1/knowledge/search", json=search)
+        granted = await boss.post("/api/v1/knowledge/search", json=search)
         check(
             "kap_granted_original_available",
             granted.status_code == 200
             and granted.json()["original"]["available"]
-            and company["marker"] in json.dumps(granted.json()["original"]),
+            and project["marker"] in json.dumps(granted.json()["original"]),
         )
-        assert_safe(granted.json(), fixtures, {"company"})
-        revoked = await boss.post(
+        assert_safe(granted.json(), fixtures, {"project"})
+        revoked = await consultant.post(
             f"/api/v1/original-access/grants/{grant_id}/revoke", json={"reason": "虚构验收撤销"}
         )
         check(
             "kap_grant_revoked",
             revoked.status_code == 200 and revoked.json().get("status") == "revoked",
         )
-        denied = await consultant.post("/api/v1/knowledge/search", json=search)
+        denied = await boss.post("/api/v1/knowledge/search", json=search)
         check(
             "kap_revocation_effective",
             denied.status_code == 200

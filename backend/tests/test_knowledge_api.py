@@ -1,7 +1,7 @@
 """Knowledge 读 API 测试（IMPLEMENT-04）。
 
 覆盖：列表可发现过滤、L5 发现边界、他人 personal 过滤、my/knowledge owner 与
-admin 403、L3/L4 详情 original=false + 脱敏摘要、项目成员/非成员、archived 默认不返回、
+admin 403、公司 L4 受控原文预览与脱敏摘要、项目成员/非成员、archived 默认不返回、
 storage_ref 不外泄。
 """
 
@@ -103,15 +103,15 @@ async def test_admin_my_knowledge_403(client):
     assert resp.json()["detail"]["denied_reason"] == "admin_business_permission_denied"
 
 
-async def test_l4_detail_original_false_and_redacted_summary(client):
-    """L4 详情：access_info.original=false，摘要为脱敏口径。"""
+async def test_l4_detail_original_allowed_and_redacted_summary(client):
+    """L4 详情：access_info.original=true，摘要为脱敏口径。"""
     resp = await client.get(f"{KN}/{KA_COMPANY_L4}", headers=_hdr(USER_CONSULTANT))
     assert resp.status_code == 200
     body = resp.json()
     assert body["access_info"]["discovery"] is True
     assert body["access_info"]["summary"] is True
-    assert body["access_info"]["original"] is False
-    assert body["access_info"]["can_request_original"] is True
+    assert body["access_info"]["original"] is True
+    assert body["access_info"]["can_request_original"] is False
     # 摘要应为脱敏文本（seed 中以"（脱敏）"开头），且无 key_points 泄露。
     assert body["summary"]["one_liner"].startswith("（脱敏）")
     assert body["summary"]["key_points"] == []

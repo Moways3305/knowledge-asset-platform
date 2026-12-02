@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import uuid
 
+import pytest
+
 from app.models.knowledge import KnowledgeAsset
 from app.schemas.permission import (
     AccessChannel,
@@ -192,26 +194,21 @@ def test_non_member_non_business_project_original_denied():
     assert decide(caller, asset, DISCOVERY).allowed is False
 
 
-def test_company_l1_l2_consultant_summary_only():
-    """公司顾问对公司 L1/L2 仅到安全摘要，原文需治理角色。"""
+@pytest.mark.parametrize("level", ["L1", "L2", "L3", "L4"])
+@pytest.mark.parametrize("status", ["active", "needs_update"])
+def test_consultant_can_preview_company_original_with_audit(level, status):
     caller = _ctx(U_CONSULTANT, {"consultant"})
-    asset = _asset(scope="company", level="L2")
-    d = decide(caller, asset, ORIGINAL)
-    assert d.allowed is False
-    assert d.allowed_layer == SUMMARY
-    assert d.denied_reason == DeniedReason.original_requires_request
-
-
-def test_company_l3_l4_original_denied_summary_redacted():
-    """公司 L3/L4 原文拒绝（original_requires_request），摘要脱敏。"""
-    caller = _ctx(U_CONSULTANT, {"consultant"})
-    asset = _asset(scope="company", level="L3")
-    d_sum = decide(caller, asset, SUMMARY)
-    assert d_sum.allowed is True
-    assert d_sum.summary_variant == "redacted_summary"
-    d_orig = decide(caller, asset, ORIGINAL)
-    assert d_orig.allowed is False
-    assert d_orig.denied_reason == DeniedReason.original_requires_request
+    asset = _asset(scope="company", level=level, status=status)
+    human = decide(caller, asset, ORIGINAL)
+    assert human.allowed and human.audit_required
+    assert human.effective_access_source == EffectiveAccessSource.company_role
+    summary = decide(caller, asset, SUMMARY)
+    assert summary.allowed
+    if level != "L1":
+        assert summary.summary_variant == "redacted_summary"
+    for channel in (AccessChannel.agent, AccessChannel.bound_workbuddy):
+        agent = decide(caller, asset, ORIGINAL, channel=channel)
+        assert not agent.allowed and agent.allowed_layer == SUMMARY
 
 
 def test_l5_boss_and_director_full_access_strong_audit():
@@ -233,9 +230,11 @@ def test_l5_not_discoverable_for_consultant_and_admin():
     （非业务身份更早被拦截）。两者都不可发现。"""
     asset = _asset(scope="company", level="L5")
     # 业务用户但非 L5 发现角色：l5_not_discoverable。
-    d_consultant = decide(_ctx(U_CONSULTANT, {"consultant"}), asset, DISCOVERY)
-    assert d_consultant.allowed is False
-    assert d_consultant.denied_reason == DeniedReason.l5_not_discoverable
+    consultant = _ctx(U_CONSULTANT, {"consultant"})
+    for layer in (DISCOVERY, SUMMARY, ORIGINAL):
+        decision = decide(consultant, asset, layer, has_original_grant=True)
+        assert decision.allowed is False
+        assert decision.denied_reason == DeniedReason.l5_not_discoverable
     # 纯系统身份：business_identity_required（早于 L5 判断）。
     d_admin = decide(_ctx(U_ADMIN, {"admin"}), asset, DISCOVERY)
     assert d_admin.allowed is False
@@ -265,7 +264,7 @@ def test_inactive_user_denied_everywhere():
 def test_archived_and_deprecated_asset_denied():
     """archived / deprecated 资产读侧默认拒绝，reason=asset_not_active。"""
     caller = _ctx(U_CONSULTANT, {"consultant"})
-    for status in ("archived", "deprecated"):
+    for status in ("archived", "deprecated", "processing", "deleted"):
         asset = _asset(scope="company", level="L2", status=status)
         d = decide(caller, asset, DISCOVERY)
         assert d.allowed is False
@@ -281,26 +280,25 @@ def test_a4_agent_original_denied_but_human_allowed():
     assert d_agent.denied_reason == DeniedReason.original_requires_request
 
     d_human = decide(caller, asset, ORIGINAL, channel=AccessChannel.human)
-    assert d_human.allowed is False
-    assert d_human.denied_reason == DeniedReason.original_requires_request
+    assert d_human.allowed and d_human.audit_required
 
 
 def test_allowed_layer_reports_highest_reachable_on_allow():
     """allowed=True 时 allowed_layer 表示可达最高层级，而非本次请求层级。"""
-    # 公司顾问最高可达 summary；请求 discovery 时 allowed_layer 应为 summary。
+    # 公司库读者在发现层也能看到自己可预览原文。
     caller = _ctx(U_CONSULTANT, {"consultant"})
     asset = _asset(scope="company", level="L2")
     d = decide(caller, asset, DISCOVERY)
     assert d.allowed is True
     assert d.requested_layer == DISCOVERY
-    assert d.allowed_layer == SUMMARY
+    assert d.allowed_layer == ORIGINAL
 
 
 def test_allowed_layer_equals_summary_when_max_is_summary():
     """可达最高为 summary 时，请求 summary：allowed_layer=summary。"""
-    # 公司 L3：业务用户可达 summary（脱敏），不可达 original。
+    # 跨项目 L3：非成员可达脱敏摘要。
     caller = _ctx(U_CONSULTANT, {"consultant"})
-    asset = _asset(scope="company", level="L3")
+    asset = _asset(scope="project", level="L3", project_id=P_BETA)
     d = decide(caller, asset, SUMMARY)
     assert d.allowed is True
     assert d.allowed_layer == SUMMARY
@@ -309,7 +307,7 @@ def test_allowed_layer_equals_summary_when_max_is_summary():
 def test_allowed_layer_on_denied_original_reports_summary():
     """可达最高为 summary 时，请求 original 被拒：allowed_layer 仍为 summary。"""
     caller = _ctx(U_CONSULTANT, {"consultant"})
-    asset = _asset(scope="company", level="L3")
+    asset = _asset(scope="project", level="L3", project_id=P_BETA)
     d = decide(caller, asset, ORIGINAL)
     assert d.allowed is False
     assert d.allowed_layer == SUMMARY

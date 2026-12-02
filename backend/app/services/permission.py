@@ -8,8 +8,7 @@
   （original_requires_request）；审批通过的
   active access_grant 经 `decide(..., has_original_grant=True)` 在运行时放行原文层
   （source=access_grant，需审计），过期 / 撤销立即失效。
-- `decide()` 仍接收运行时 policy 以兼容公司知识规则；跨项目项目知识不再受历史
-  L1/L2 默认原文开关放大，必须经过逐资产原文授权。
+- 在职业务用户可直接人工预览公司库 L1–L4 原文；Agent 渠道与跨项目原文仍按原有授权判断。
 - A4 的原文边界仅对 access_channel=agent 生效（human 不因 A4 自动拒绝），授权不绕过 A4。
 - archived / deprecated 资产读侧默认不可发现（asset_not_active）。
 """
@@ -114,7 +113,7 @@ def _profile_none(reason: DeniedReason) -> _AccessProfile:
 
 
 def _base_profile(
-    caller: CallerContext, asset: KnowledgeAsset, policy: DefaultAccessPolicy
+    caller: CallerContext, asset: KnowledgeAsset, channel: AccessChannel
 ) -> _AccessProfile:
     """计算调用人在该资产上的可达画像（不含 A4/agent 的渠道判断、不含 access_grant 放大）。
 
@@ -196,7 +195,7 @@ def _base_profile(
             original_strong_audit_required=True,
         )
 
-    # ---- 非 L5 的 project / company：先做读侧状态过滤 ----
+    # ---- 非 L5 的公司知识：先做读侧状态过滤 ----
     if asset.asset_status in _INACTIVE_ASSET_STATUSES:
         return _profile_none(DeniedReason.asset_not_active)
 
@@ -205,8 +204,12 @@ def _base_profile(
     )
 
     if scope == KnowledgeScope.company.value:
-        # 公司知识：治理角色默认可访问原文；顾问只到安全摘要。L5 已在上方保持原有强边界。
-        if caller.can_discover_l5:
+        # 公司库的人工复用权限独立于 Agent。L5 已在上方单独判定。
+        if caller.can_discover_l5 or (
+            channel == AccessChannel.human
+            and level in {"L1", "L2", "L3", "L4"}
+            and asset.asset_status in {AssetStatus.active.value, AssetStatus.needs_update.value}
+        ):
             return _AccessProfile(
                 max_layer=AccessLayer.original,
                 exceed_reason=DeniedReason.allowed,
@@ -227,7 +230,7 @@ def _base_profile(
 def _build_profile(
     caller: CallerContext,
     asset: KnowledgeAsset,
-    policy: DefaultAccessPolicy,
+    channel: AccessChannel,
     has_original_grant: bool = False,
 ) -> _AccessProfile:
     """在基础画像上叠加 access_grant 原文放大。
@@ -239,8 +242,11 @@ def _build_profile(
     archived（这些 max_layer=None，不予提升）；也**不**绕过 A4-agent（A4 边界在
     `decide()` 放行之后再判，授权不绕过）。
     """
-    profile = _base_profile(caller, asset, policy)
-    if has_original_grant and profile.max_layer == AccessLayer.summary:
+    profile = _base_profile(caller, asset, channel)
+    if profile.max_layer == AccessLayer.summary and (
+        has_original_grant
+        or (channel == AccessChannel.bound_workbuddy and knowledge_delegate_allowed(caller, asset))
+    ):
         return replace(
             profile,
             max_layer=AccessLayer.original,
@@ -266,19 +272,7 @@ def decide(
     A4 边界：access_channel=agent 请求 original 且资产 ai_access_level=A4 时拒绝。
     `has_original_grant` 由调用方按 active access_grants 查得后传入（运行时联动）。
     """
-    profile = _build_profile(caller, asset, policy, has_original_grant)
-    if (
-        channel == AccessChannel.human
-        and profile.max_layer == AccessLayer.summary
-        and knowledge_delegate_allowed(caller, asset)
-    ):
-        profile = replace(
-            profile,
-            max_layer=AccessLayer.original,
-            exceed_reason=DeniedReason.allowed,
-            source=EffectiveAccessSource.access_grant,
-            original_audit_required=True,
-        )
+    profile = _build_profile(caller, asset, channel, has_original_grant)
     max_rank = layer_rank(profile.max_layer)
     req_rank = layer_rank(layer)
 

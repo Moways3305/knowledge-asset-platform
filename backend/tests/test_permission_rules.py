@@ -1,7 +1,7 @@
 """权限规则配置中心 API 测试。
 
 覆盖：默认规则幂等创建、读权限（admin/boss/director vs consultant 403）、
-写权限（boss/director numeric+toggle 可写；admin 只读 403 admin_business_permission_denied；
+写权限（boss/director 可修改生效的数字阈值；admin 只读 403 admin_business_permission_denied；
 consultant 403）、fixed_path 不可改、未知 rule 404、负值校验、写审计 action 与安全无泄露。
 """
 
@@ -114,15 +114,14 @@ async def test_boss_can_update_numeric(client):
     assert r.json()["updated_by_name"] == "总经理C"
 
 
-async def test_director_can_update_toggle(client):
-    rule = await _rule_by_key(client, USER_DIRECTOR, "company_l1_l2_original_for_business_user")
+async def test_company_original_rule_is_fixed(client):
+    rule = await _rule_by_key(client, USER_DIRECTOR, "company_original_human_access")
+    assert rule["effective_mode"] == "fixed" and not rule["editable"]
     r = await client.patch(
-        f"{RULES}/{rule['rule_id']}",
-        headers=_hdr(USER_DIRECTOR),
-        json={"value_bool": False},
+        f"{RULES}/{rule['rule_id']}", headers=_hdr(USER_DIRECTOR), json={"enabled": False}
     )
-    assert r.status_code == 200, r.text
-    assert r.json()["value_bool"] is False
+    assert r.status_code == 422
+    assert r.json()["detail"]["denied_reason"] == "rule_not_editable"
 
 
 async def test_admin_cannot_update(client):
@@ -224,9 +223,12 @@ async def test_update_writes_safe_audit(client, db_session):
         assert t not in blob.lower()
 
 
-async def test_retired_cross_project_rule_is_hidden_and_rejects_stale_write(client, db_session):
+@pytest.mark.parametrize("legacy_scope", ["cross_project", "company"])
+async def test_retired_original_rule_is_hidden_and_rejects_stale_write(
+    client, db_session, legacy_scope
+):
     legacy = PermissionRule(
-        rule_key="cross_project_l1_l2_original_for_business_user",
+        rule_key=f"{legacy_scope}_l1_l2_original_for_business_user",
         rule_group="access_request",
         rule_type="toggle",
         display_name="跨项目 L1/L2 原文默认放行业务用户",

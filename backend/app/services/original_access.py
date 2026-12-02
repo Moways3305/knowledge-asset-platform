@@ -374,7 +374,7 @@ async def create_request(
     if not decide(caller, asset, AccessLayer.discovery, policy=policy).allowed:
         raise not_found
 
-    # 已有原文权（成员 / L1-L2 默认 / 已有 grant）→ 不重复建 pending。
+    # 已有原文权（项目成员 / 公司库直接访问 / 已有 grant）→ 不重复建 pending。
     granted = await has_active_grant(session, caller.user_id, asset.id)
     if decide(
         caller, asset, AccessLayer.original, has_original_grant=granted, policy=policy

@@ -1,7 +1,7 @@
 """权限判断相关的结构化类型。
 
 集中定义三层访问的枚举、调用人上下文（CallerContext）、权限决策结果
-（PermissionDecision），以及 L1/L2 原文默认策略对象（DefaultAccessPolicy）。
+（PermissionDecision）和兼容历史调用的策略对象（DefaultAccessPolicy）。
 
 枚举值（key）使用英文技术 key；以 str Enum 表达，传输/存储为字符串，
 不做 DB enum。所有判断逻辑在 `app/services/permission.py`，本模块只放类型。
@@ -46,6 +46,8 @@ class AccessChannel(str, Enum):
 
     human = "human"
     agent = "agent"
+    # 仅由服务端绑定的自助连接使用。保留其账号授权，不继承站内新增的人工预览权限。
+    bound_workbuddy = "bound_workbuddy"
 
 
 class DeniedReason(str, Enum):
@@ -122,15 +124,9 @@ class PermissionDecision(BaseModel):
 
 @dataclass(frozen=True)
 class DefaultAccessPolicy:
-    """公司 L1/L2 原文默认放行策略。
+    """兼容历史调用方的策略对象。原文访问由当前身份、知识范围、密级与渠道共同决定。"""
 
-    跨项目项目知识 L1-L4 与公司知识 L3/L4 原文默认按"需要申请"
-    （original_requires_request）；审批通过的 active access_grant 会在运行时把对应
-    资产的原文层放行（见 permission.decide 的 has_original_grant）。本对象只承载公司
-    L1/L2 默认放行开关，其运行时值由 permission_rules 集中提供。
-    """
-
-    # 公司知识 L1/L2 原文：默认放行给 active 业务用户。
+    # 仅保留旧调用参数，逐资产决策不读取旧开关。
     company_l1_l2_original_for_business_user: bool = True
 
 

@@ -15,6 +15,7 @@ from app.seed.dev_seed import (
     KA_COMPANY_L5,
     KA_PERSONAL,
     KA_PROJECT_ALPHA,
+    KA_PROJECT_BETA_L3,
     USER_ADMIN_ONLY,
     USER_BOSS,
     USER_CONSULTANT,
@@ -71,10 +72,18 @@ async def test_admin_preview_403(client):
     assert resp.json()["detail"]["denied_reason"] == "admin_business_permission_denied"
 
 
+async def test_consultant_can_open_company_preview_without_request(client):
+    preview = await client.post(_preview_url(KA_COMPANY_L4), headers=_hdr(USER_CONSULTANT))
+    assert preview.status_code == 200
+    entry = await client.get(preview.json()["preview_entry_url"], headers=_hdr(USER_CONSULTANT))
+    assert entry.status_code == 200
+    _assert_no_leak(entry.text)
+
+
 async def test_no_original_returns_original_requires_request(client, db_session):
-    """有 summary 无 original（company L4 的 consultant）→ 403 original_requires_request，不创建凭证。"""
+    """有 summary 无 original（非本项目成员）→ 403 original_requires_request，不创建凭证。"""
     before = len((await db_session.execute(select(PreviewCredential))).scalars().all())
-    resp = await client.post(_preview_url(KA_COMPANY_L4), headers=_hdr(USER_CONSULTANT))
+    resp = await client.post(_preview_url(KA_PROJECT_BETA_L3), headers=_hdr(USER_CONSULTANT))
     assert resp.status_code == 403
     assert resp.json()["detail"]["denied_reason"] == "original_requires_request"
     after = len((await db_session.execute(select(PreviewCredential))).scalars().all())

@@ -32,6 +32,7 @@ from app.schemas.knowledge import (
     SummaryOut,
 )
 from app.schemas.permission import (
+    AccessChannel,
     AccessLayer,
     CallerContext,
     DeniedReason,
@@ -266,7 +267,11 @@ async def list_knowledge_library_projects(
 
 
 async def get_detail(
-    session: AsyncSession, caller: CallerContext, asset_id: uuid.UUID
+    session: AsyncSession,
+    caller: CallerContext,
+    asset_id: uuid.UUID,
+    *,
+    channel: AccessChannel = AccessChannel.human,
 ) -> KnowledgeDetailOut:
     """知识详情：discovery 被拒按安全口径处理（l5/personal/archived → 404）。"""
     asset = (
@@ -285,7 +290,7 @@ async def get_detail(
         raise not_found
 
     policy = await load_access_policy(session)
-    d = decide(caller, asset, AccessLayer.discovery, policy=policy)
+    d = decide(caller, asset, AccessLayer.discovery, channel=channel, policy=policy)
     if not d.allowed:
         if d.denied_reason == DeniedReason.user_inactive:
             raise _denied(403, DeniedReason.user_inactive.value, "用户已停用")
@@ -313,6 +318,7 @@ async def get_detail(
         has_grant=has_grant,
         grant_expires_at=grant_expires_at,
         pending_request=pending_request,
+        channel=channel,
         index_status=version_obj.index_status if version_obj else None,
         policy=policy,
     )
