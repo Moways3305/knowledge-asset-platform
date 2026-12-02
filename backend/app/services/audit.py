@@ -177,8 +177,8 @@ _MODEL_REF_FIELDS = {
 def _sanitize_extra(extra: dict | None, target_type: str | None) -> dict | None:
     if not extra:
         return extra
-    safe = _sanitize(extra)
-    field = _MODEL_REF_FIELDS.get(target_type)
+    safe: dict = _sanitize(extra)
+    field = _MODEL_REF_FIELDS.get(target_type) if target_type is not None else None
     if field is not None and field in safe:
         # A model reference is a SHA-256 HMAC and may contain long digit runs.
         ref = extra[field]
@@ -245,7 +245,6 @@ async def record_event(
         merged_extra.setdefault("actor_company_roles", all_roles)
     if risk_level is not None:
         merged_extra["risk_level"] = risk_level
-    merged_extra = _sanitize_extra(merged_extra, target_type)
 
     event = AuditEvent(
         log_type=log_type.value,
@@ -259,7 +258,7 @@ async def record_event(
         after_snapshot=_sanitize(after, target_type=target_type) if after is not None else None,
         severity=severity.value if severity is not None else None,
         trace_id=trace_id,
-        extra=merged_extra or None,
+        extra=_sanitize_extra(merged_extra, target_type) or None,
     )
     session.add(event)
     return event
@@ -287,7 +286,6 @@ async def record_system_event(
     merged_extra: dict = dict(extra or {})
     if risk_level is not None:
         merged_extra["risk_level"] = risk_level
-    merged_extra = _sanitize_extra(merged_extra, target_type)
     event = AuditEvent(
         log_type=log_type.value,
         actor_user_id=None,  # 系统作业无业务发起人
@@ -300,7 +298,7 @@ async def record_system_event(
         after_snapshot=_sanitize(after, target_type=target_type) if after is not None else None,
         severity=severity.value if severity is not None else None,
         trace_id=trace_id,
-        extra=merged_extra or None,
+        extra=_sanitize_extra(merged_extra, target_type) or None,
     )
     session.add(event)
     return event
