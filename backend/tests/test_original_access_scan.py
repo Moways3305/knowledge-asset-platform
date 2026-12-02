@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 from sqlalchemy import func, select, update
-from test_permission_runtime import COMPANY, TIMEOUT, _set_numeric, _set_toggle
+from test_permission_runtime import TIMEOUT, _set_numeric
 
 from app.db.utils import utc_now
 from app.models.audit import AuditEvent
@@ -16,7 +16,7 @@ from app.models.knowledge import KnowledgeAsset
 from app.models.original_access import AccessGrant, OriginalAccessRequest
 from app.models.outbox import DomainEventOutbox
 from app.models.permission_rule import PermissionRule
-from app.seed.dev_seed import USER_BOSS, USER_CONSULTANT
+from app.seed.dev_seed import PROJECT_BETA, USER_BOSS, USER_CONSULTANT
 from app.services import original_access
 from app.services.jobs import governance_scan
 from app.services.jobs import original_access_scan as scan
@@ -30,7 +30,6 @@ def scan_setup(monkeypatch):
 
 async def seed(session, blocked=2, eligible=3):
     await _set_numeric(session, TIMEOUT, value_number=1, enabled=True)
-    await _set_toggle(session, COMPANY, value_bool=False)
     now = utc_now()
     requests, assets = [], []
     for i in range(blocked + eligible):
@@ -39,11 +38,12 @@ async def seed(session, blocked=2, eligible=3):
             KnowledgeAsset(
                 id=asset_id,
                 title="Synthetic access scan",
-                scope="company",
+                scope="project",
+                project_id=PROJECT_BETA,
                 zone="asset",
                 asset_type="document",
                 owner_user_id=USER_BOSS,
-                visibility="company",
+                visibility="project",
                 confidentiality_level="L3" if i < blocked else "L2",
                 ai_access_level="A1",
                 asset_status="active",

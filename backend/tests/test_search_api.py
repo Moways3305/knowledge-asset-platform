@@ -295,12 +295,12 @@ async def test_stage1_cards_company_scope_l4_redacted_l5_hidden(client, db_sessi
     assert l2["one_liner"] is None
     assert l2["detailed"] is None
     assert l2["key_points"] == []
-    assert l2["can_view_original"] is False
-    # L4 卡片：detailed 取脱敏摘要、key_points 置空、不可得原文。
+    assert l2["can_view_original"] is True
+    # L4 卡片仅显示脱敏摘要，单独开放原文入口。
     l4 = cards[str(KA_COMPANY_L4)]
     assert "脱敏" in (l4["detailed"] or "")
     assert l4["key_points"] == []
-    assert l4["can_view_original"] is False
+    assert l4["can_view_original"] is True
     _assert_no_leak(resp.text)
 
     from app.services.authorized_summary_backfill import backfill_authorized_summaries
@@ -312,7 +312,7 @@ async def test_stage1_cards_company_scope_l4_redacted_l5_hidden(client, db_sessi
     assert refreshed.status_code == 200
     l2_after = next(c for c in refreshed.json()["cards"] if c["asset_id"] == str(KA_COMPANY_L2))
     assert l2_after["detailed"].startswith("（脱敏）")
-    assert l2_after["can_view_original"] is False
+    assert l2_after["can_view_original"] is True
 
 
 async def test_stage1_score_sorted_and_orphan_dropped(client):
@@ -424,8 +424,7 @@ async def test_stage2_original_desensitized_for_member(client, db_session):
     _assert_no_leak(resp.text)
 
 
-async def test_stage2_no_permission_no_original_chunk(client):
-    # consultant 对公司 L4 无原文权 → 只给卡片+联系人，断言无任何原文 chunk。
+async def test_stage2_consultant_can_read_scrubbed_company_original(client):
     docs = [_doc(KA_COMPANY_L4, _COMPANY_KB, _SENSITIVE)]
     _install(FakeSearchWeKnora(docs), FakeScrubLLM())
     resp = await client.post(
@@ -440,10 +439,8 @@ async def test_stage2_no_permission_no_original_chunk(client):
     )
     assert resp.status_code == 200
     original = resp.json()["original"]
-    assert original["available"] is False
-    assert original["chunks"] == []
-    assert original["degraded_reason"]  # original_requires_request 等
-    # 无权调用方拿不到任何原文片段，也不泄露敏感实体。
+    assert original["available"] and original["chunks"]
+    assert any("【客户】" in chunk["content"] for chunk in original["chunks"])
     assert "客户敏感实体XYZ" not in resp.text
     _assert_no_leak(resp.text)
 

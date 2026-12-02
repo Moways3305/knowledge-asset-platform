@@ -111,7 +111,7 @@ async def test_candidate_relationships_loaded_once_after_discovery(
     for card, index in zip(cards, expected, strict=True):
         assert card["tags"] == [f"tag-{index}"]
         assert card["one_liner"] == f"safe-{index}"
-        assert card["can_view_original"] is False
+        assert card["can_view_original"] is True
     assert summary_assets == {assets[i] for i in expected}
     assert statements == {"knowledge_asset_summaries": 1, "knowledge_asset_tags": 1}
     assert "synthetic-doc" not in response.text

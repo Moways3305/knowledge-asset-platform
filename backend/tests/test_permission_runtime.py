@@ -1,7 +1,6 @@
 """运行时权限规则化测试。
 
-覆盖：load_access_policy 缺失/禁用/非法 fail-closed；跨项目知识固定为摘要层并由
-active access_grant 逐资产放大；公司 L1/L2 toggle 与超时自动审批
+覆盖跨项目摘要与逐资产授权、历史开关对公司原文访问的兼容性、超时自动审批
 （仅 L1/L2、机密除外、各跳过条件、不重复 grant、安全审计）；Celery task 包装可调用 service。
 """
 
@@ -54,15 +53,6 @@ async def _rule(db_session, key) -> PermissionRule:
     ).scalar_one()
 
 
-async def _set_toggle(db_session, key, *, value_bool=None, enabled=None):
-    r = await _rule(db_session, key)
-    if value_bool is not None:
-        r.value_bool = value_bool
-    if enabled is not None:
-        r.enabled = enabled
-    await db_session.commit()
-
-
 async def _set_numeric(db_session, key, *, value_number=None, enabled=None):
     r = await _rule(db_session, key)
     if value_number is not None:
@@ -70,36 +60,6 @@ async def _set_numeric(db_session, key, *, value_number=None, enabled=None):
     if enabled is not None:
         r.enabled = enabled
     await db_session.commit()
-
-
-# ---------------------------------------------------------------------------
-# load_access_policy 单元（缺失/默认/禁用/非法）
-# ---------------------------------------------------------------------------
-async def test_policy_missing_uses_factory_default(db_session):
-    # 未 seed → 缺失 → 回退出厂默认（True）。
-    p = await load_access_policy(db_session)
-    assert p.company_l1_l2_original_for_business_user is True
-
-
-async def test_policy_disabled_fail_closed(db_session):
-    await _set_toggle(db_session, COMPANY, enabled=False)  # 禁用 → False（不回到 True）
-    p = await load_access_policy(db_session)
-    assert p.company_l1_l2_original_for_business_user is False
-
-
-async def test_policy_value_false(db_session):
-    await _set_toggle(db_session, COMPANY, value_bool=False)
-    p = await load_access_policy(db_session)
-    assert p.company_l1_l2_original_for_business_user is False
-
-
-async def test_policy_invalid_value_fail_closed(db_session):
-    # toggle value_bool 置空（非法）→ fail-closed False。
-    r = await _rule(db_session, COMPANY)
-    r.value_bool = None
-    await db_session.commit()
-    p = await load_access_policy(db_session)
-    assert p.company_l1_l2_original_for_business_user is False
 
 
 # ---------------------------------------------------------------------------
@@ -139,35 +99,26 @@ async def test_cross_project_summary_requires_asset_grant_for_original(db_sessio
     )
 
 
-async def test_company_toggle_off_denies_original(db_session):
-    asset = await _asset(db_session, KA_COMPANY_L2)  # 公司 L2
-    ctx = await _ctx(db_session, USER_CONSULTANT)
-    await _set_toggle(db_session, COMPANY, value_bool=False)
-    p = await load_access_policy(db_session)
-    assert decide(ctx, asset, AccessLayer.original, policy=p).allowed is False
-    assert decide(ctx, asset, AccessLayer.summary, policy=p).allowed is True
-    assert (
-        decide(ctx, asset, AccessLayer.original, has_original_grant=True, policy=p).allowed is True
+async def test_legacy_company_toggle_cannot_block_consultant_preview(client, db_session):
+    db_session.add(
+        PermissionRule(
+            rule_key=COMPANY,
+            rule_group="access_request",
+            rule_type="toggle",
+            display_name="旧公司原文开关",
+            value_bool=False,
+            editable=True,
+            enabled=False,
+        )
     )
-
-
-# ---------------------------------------------------------------------------
-# API 集成：knowledge 详情 can_view_original 随规则变化
-# ---------------------------------------------------------------------------
-async def test_company_consultant_remains_summary_only_across_legacy_toggle(client, db_session):
-    # 默认 ON：公司 L2 业务用户可见原文。
-    d_on = await client.get(f"{KN}/{KA_COMPANY_L2}", headers=_hdr(USER_CONSULTANT))
-    assert d_on.json()["access_info"]["original"] is False
-    assert d_on.json()["access_info"]["summary"] is True
-    # 关闭 company 开关 → 原文层 False，摘要仍 True。
-    await _set_toggle(db_session, COMPANY, value_bool=False)
-    d_off = await client.get(f"{KN}/{KA_COMPANY_L2}", headers=_hdr(USER_CONSULTANT))
-    assert d_off.json()["access_info"]["original"] is False
-    assert d_off.json()["access_info"]["summary"] is True
+    await db_session.commit()
+    response = await client.get(f"{KN}/{KA_COMPANY_L2}", headers=_hdr(USER_CONSULTANT))
+    assert response.status_code == 200
+    access = response.json()["access_info"]
+    assert access["original"] and access["summary"] and not access["can_request_original"]
 
 
 async def test_admin_still_cannot_discover_business_knowledge(client, db_session):
-    await _set_toggle(db_session, COMPANY, value_bool=False)  # 规则变化不影响 admin 边界
     r = await client.get(f"{KN}/{KA_COMPANY_L2}", headers=_hdr(USER_ADMIN_ONLY))
     assert r.status_code == 404  # 纯 admin 不发现业务知识
 
@@ -189,7 +140,6 @@ async def _make_pending(db_session, asset_id, requester, *, age_hours: float):
 
 
 async def test_auto_approve_l1_l2_timed_out(db_session):
-    await _set_toggle(db_session, COMPANY, value_bool=False)  # 让 pending 合理（否则已有原文权）
     await _set_numeric(db_session, TIMEOUT, value_number=1, enabled=True)
     req = await _make_pending(db_session, KA_COMPANY_L2, USER_CONSULTANT, age_hours=2)
     stats = await original_access.auto_approve_timed_out_original_access_requests(
@@ -216,7 +166,6 @@ async def test_auto_approve_l1_l2_timed_out(db_session):
 
 
 async def test_auto_approve_not_timed_out_skipped(db_session):
-    await _set_toggle(db_session, COMPANY, value_bool=False)
     await _set_numeric(db_session, TIMEOUT, value_number=24, enabled=True)
     await _make_pending(db_session, KA_COMPANY_L2, USER_CONSULTANT, age_hours=1)
     stats = await original_access.auto_approve_timed_out_original_access_requests(
@@ -254,7 +203,6 @@ async def test_auto_approve_invalid_timeout_no_action(db_session):
 
 
 async def test_auto_approve_inactive_requester_skipped(db_session):
-    await _set_toggle(db_session, COMPANY, value_bool=False)
     await _set_numeric(db_session, TIMEOUT, value_number=1, enabled=True)
     await _make_pending(db_session, KA_COMPANY_L2, USER_CONSULTANT, age_hours=5)
     # 申请人停用。
@@ -268,7 +216,6 @@ async def test_auto_approve_inactive_requester_skipped(db_session):
 
 
 async def test_auto_approve_no_duplicate_grant_finalizes_request(db_session):
-    await _set_toggle(db_session, COMPANY, value_bool=False)
     await _set_numeric(db_session, TIMEOUT, value_number=1, enabled=True)
     req = await _make_pending(db_session, KA_COMPANY_L2, USER_CONSULTANT, age_hours=5)
     # 预置一个 live grant。
@@ -307,7 +254,6 @@ async def test_auto_approve_no_duplicate_grant_finalizes_request(db_session):
 
 async def test_auto_approve_renews_expired_active_grant(db_session):
     # 残留修复：已有 status=active 但已过期的 grant 不应阻塞新授权。
-    await _set_toggle(db_session, COMPANY, value_bool=False)
     await _set_numeric(db_session, TIMEOUT, value_number=1, enabled=True)
     req = await _make_pending(db_session, KA_COMPANY_L2, USER_CONSULTANT, age_hours=5)
     old = AccessGrant(
@@ -351,7 +297,6 @@ async def test_auto_approve_renews_expired_active_grant(db_session):
 
 
 async def test_manual_approve_renews_expired_active_grant(db_session):
-    await _set_toggle(db_session, COMPANY, value_bool=False)
     req = await _make_pending(db_session, KA_COMPANY_L2, USER_CONSULTANT, age_hours=1)
     old = AccessGrant(
         asset_id=KA_COMPANY_L2,
@@ -389,7 +334,6 @@ async def test_manual_approve_renews_expired_active_grant(db_session):
 
 
 async def test_auto_approve_audit_safe(db_session):
-    await _set_toggle(db_session, COMPANY, value_bool=False)
     await _set_numeric(db_session, TIMEOUT, value_number=1, enabled=True)
     await _make_pending(db_session, KA_COMPANY_L2, USER_CONSULTANT, age_hours=5)
     await original_access.auto_approve_timed_out_original_access_requests(

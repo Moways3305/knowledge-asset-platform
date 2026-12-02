@@ -49,19 +49,19 @@ def _assert_no_leak(text: str):
 
 
 async def _mk_asset(
-    db_session, *, scope="company", level="L3", project_id=None, status="active"
+    db_session, *, scope="project", level="L3", project_id=None, status="active"
 ) -> uuid.UUID:
-    """建一个公司资产；公司顾问可见安全摘要但默认无原文。"""
+    """默认建一个顾问可见摘要、需申请原文的跨项目资产。"""
     aid = uuid.uuid4()
     db_session.add(
         KnowledgeAsset(
             id=aid,
-            title="公司 L3 资产",
+            title="跨项目 L3 资产",
             scope=scope,
             zone="asset",
             asset_type="case",
             owner_user_id=USER_PROJECT_MANAGER,
-            project_id=project_id,
+            project_id=(project_id or PROJECT_BETA) if scope == "project" else None,
             confidentiality_level=level,
             asset_status=status,
         )
@@ -85,7 +85,7 @@ async def test_undiscoverable_asset_404(client):
 
 
 async def test_visible_no_original_can_request(client, db_session):
-    aid = await _mk_asset(db_session)  # 公司 L3，USER_CONSULTANT 可发现摘要、无原文
+    aid = await _mk_asset(db_session)  # 跨项目 L3，USER_CONSULTANT 可发现摘要、无原文
     r = await client.post(
         _req_path(aid),
         headers=_hdr(USER_CONSULTANT, **{"X-Trace-Id": "trc-original-access-req"}),
@@ -95,6 +95,33 @@ async def test_visible_no_original_can_request(client, db_session):
     assert r.json()["status"] == "created"
     assert r.json()["request"]["status"] == "pending"
     _assert_no_leak(r.text)
+
+
+async def test_company_direct_access_takes_precedence_over_historical_request(client, db_session):
+    aid = await _mk_asset(db_session, scope="company")
+    db_session.add(
+        OriginalAccessRequest(
+            asset_id=aid,
+            requester_user_id=USER_CONSULTANT,
+            requested_access_layer="original",
+            status="pending",
+        )
+    )
+    db_session.add(
+        AccessGrant(
+            asset_id=aid,
+            grantee_user_id=USER_CONSULTANT,
+            granted_by_user_id=USER_BOSS,
+            expires_at=datetime.now(timezone.utc) + timedelta(days=1),
+        )
+    )
+    await db_session.commit()
+    detail = await client.get(f"/api/v1/knowledge/{aid}", headers=_hdr(USER_CONSULTANT))
+    access = detail.json()["access_info"]
+    assert access["original"] and not access["can_request_original"]
+    assert access["existing_request_status"] is None and access["existing_grant_expires_at"] is None
+    response = await client.post(_req_path(aid), headers=_hdr(USER_CONSULTANT), json={})
+    assert response.json()["status"] == "already_granted"
 
 
 async def test_repeat_request_reuses_pending(client, db_session):
@@ -132,7 +159,7 @@ async def test_mine_hides_request_when_asset_is_no_longer_discoverable(client, d
     assert mine.json() == {"items": [], "total": 0}
     assert request_id not in mine.text
     assert str(aid) not in mine.text
-    assert "公司 L3 资产" not in mine.text
+    assert "跨项目 L3 资产" not in mine.text
     _assert_no_leak(mine.text)
 
 
@@ -409,7 +436,7 @@ async def test_audit_actions_and_no_leak(client, db_session):
 
 # ---------------- 预览拒绝文案现实口径----------------
 async def test_preview_denied_message_is_current_copy(client, db_session):
-    aid = await _mk_asset(db_session)  # 公司 L3，USER_CONSULTANT 无原文权
+    aid = await _mk_asset(db_session)  # 跨项目 L3，USER_CONSULTANT 无原文权
     r = await client.post(
         f"/api/v1/knowledge/{aid}/preview", headers=_hdr(USER_CONSULTANT), json={}
     )

@@ -63,19 +63,6 @@ def _num(key, group, name, value, unit, desc):
     }
 
 
-def _toggle(key, group, name, value, desc):
-    return {
-        "rule_key": key,
-        "rule_group": group,
-        "rule_type": RULE_TOGGLE,
-        "display_name": name,
-        "value_bool": bool(value),
-        "unit": None,
-        "description": desc,
-        "editable": True,
-    }
-
-
 def _fixed(key, group, name, text, unit, desc):
     return {
         "rule_key": key,
@@ -169,14 +156,13 @@ DEFAULT_RULES: list[dict] = [
         "天",
         "访问授权到期后需重新申请，防止无限期访问",
     ),
-    # 公司 L1/L2 默认原文放行。跨项目项目知识始终逐资产申请，不提供默认原文开关。
-    _toggle(
-        "company_l1_l2_original_for_business_user",
+    _fixed(
+        "company_original_human_access",
         GROUP_ACCESS,
-        "公司 L1/L2 原文默认放行业务用户",
-        True,
-        "业务用户访问公司库 L1/L2 原文是否默认放行。"
-        "关闭后普通业务用户对公司 L1/L2 最多到摘要层，原文需申请授权",
+        "公司知识库原文访问",
+        "在职顾问可预览 L1–L4 原文",
+        None,
+        "顾问使用业务身份可直接预览公司库 L1–L4 原文，访问计入审计。公司 L5 仅总经理、咨询总监可见。",
     ),
     # ---- 资产生命周期 ----
     _num(
@@ -226,9 +212,11 @@ GROUP_ORDER = [GROUP_PERSONAL, GROUP_UPGRADE, GROUP_ACCESS, GROUP_LIFECYCLE]
 _GROUP_RANK = {g: i for i, g in enumerate(GROUP_ORDER)}
 _DEFAULT_BY_KEY = {spec["rule_key"]: spec for spec in DEFAULT_RULES}
 # Stored legacy rows remain for historical inspection; they cannot restore a removed policy.
-_RETIRED_KEYS = {"cross_project_l1_l2_original_for_business_user"}
-_CONFIGURABLE_KEYS = {
+_RETIRED_KEYS = {
+    "cross_project_l1_l2_original_for_business_user",
     "company_l1_l2_original_for_business_user",
+}
+_CONFIGURABLE_KEYS = {
     "access_request_timeout_hours",
     "access_grant_duration_days",
 }
@@ -244,49 +232,14 @@ def _effective_mode(key: str) -> Literal["configurable", "fixed", "reference"]:
 
 # ---------------------------------------------------------------------------
 # 运行时读取：把已有 permission_rules 接入真实权限运行时。
-# 收口在本服务，业务读路径只调 load_access_policy()，不散落读规则。
+# 申请超时与授权有效期继续从可配置规则读取。
 # ---------------------------------------------------------------------------
-_RUNTIME_TOGGLE_KEYS = ("company_l1_l2_original_for_business_user",)
 _TIMEOUT_RULE_KEY = "access_request_timeout_hours"
 
 
-def _runtime_toggle(rule: PermissionRule | None, *, default: bool) -> bool:
-    """运行时取 toggle 值：
-
-    - 缺失 → `default`（出厂默认；规则尚未 seed 时不全锁死，保持当前行为）。
-    - 禁用 / 非 toggle 类型 / value_bool 为空 → **False**（治理端禁用 / 取值非法即视为关闭，
-      绝不回到 True 默认——否则禁用规则没有效果）。
-    """
-    if rule is None:
-        return default
-    if not rule.enabled or rule.rule_type != RULE_TOGGLE or rule.value_bool is None:
-        return False
-    return bool(rule.value_bool)
-
-
 async def load_access_policy(session: AsyncSession) -> DefaultAccessPolicy:
-    """从 permission_rules 读取 L1/L2 原文默认放行开关，构建运行时 DefaultAccessPolicy。
-
-    供所有业务读路径在调用 `decide()` 前注入；规则缺失回退出厂默认，禁用/非法 fail-closed。
-    """
-    rows = (
-        (
-            await session.execute(
-                select(PermissionRule)
-                .where(PermissionRule.rule_key.in_(_RUNTIME_TOGGLE_KEYS))
-                .execution_options(populate_existing=True)
-            )
-        )
-        .scalars()
-        .all()
-    )
-    by_key = {r.rule_key: r for r in rows}
-    return DefaultAccessPolicy(
-        company_l1_l2_original_for_business_user=_runtime_toggle(
-            by_key.get("company_l1_l2_original_for_business_user"),
-            default=DEFAULT_POLICY.company_l1_l2_original_for_business_user,
-        ),
-    )
+    """Compatibility entry point for readers. Original access now follows fixed scope rules."""
+    return DEFAULT_POLICY
 
 
 async def access_request_timeout_hours(session: AsyncSession) -> float | None:
