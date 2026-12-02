@@ -1,11 +1,12 @@
 """受控源文件正文读取。
 
-只在后端按资产版本解析入库任务的 server-only 存储引用，读取字节后复用集中抽取入口。
+只在后端按资产版本解析入库任务的 server-only 存储引用，读取字节后复用同源 OCR 正文或集中抽取入口。
 返回值只包含正文和有限安全状态；调用方不得记录正文、文件名、存储引用或底层异常。
 """
 
 from __future__ import annotations
 
+import hashlib
 import uuid
 from dataclasses import dataclass
 from typing import Literal, TypeAlias
@@ -13,7 +14,7 @@ from typing import Literal, TypeAlias
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.ingest import IngestTask
+from app.models.ingest import IngestTask, IngestTaskAiResult
 from app.models.knowledge import KnowledgeAssetVersion
 from app.services.extraction import extract_text
 from app.services.storage import LocalFileStorage, StorageError
@@ -100,7 +101,7 @@ async def resolve_version_source_task(
     )
     if version_count != 1:
         return None
-    return (
+    candidates = (
         (
             await session.execute(
                 select(IngestTask)
@@ -109,13 +110,13 @@ async def resolve_version_source_task(
                     IngestTask.result_version_id.is_(None),
                     IngestTask.source_file_ref.is_not(None),
                 )
-                .order_by(IngestTask.created_at.desc())
-                .limit(1)
+                .limit(2)
             )
         )
         .scalars()
-        .first()
+        .all()
     )
+    return candidates[0] if len(candidates) == 1 else None
 
 
 async def extract_current_version_text(
@@ -135,6 +136,19 @@ async def extract_current_version_text(
         content = storage.resolve_path(task.source_file_ref).read_bytes()
     except (OSError, StorageError, ValueError):
         return SourceContent(text="", status=_unavailable_status(version.weknora_parse_status))
+
+    # Native extraction cannot reproduce OCR pages. Only reuse a completed OCR
+    # result when both the version link and the controlled source bytes match.
+    if task.result_version_id == version.id and task.source_file_hash:
+        ocr_text = await session.scalar(
+            select(IngestTaskAiResult.extracted_text).where(
+                IngestTaskAiResult.ingest_task_id == task.id,
+                IngestTaskAiResult.ocr_status == "succeeded",
+                IngestTaskAiResult.extraction_status == "extracted",
+            )
+        )
+        if ocr_text and hashlib.sha256(content).hexdigest() == task.source_file_hash:
+            return SourceContent(text=ocr_text, status="available")
 
     result = extract_text(
         content,

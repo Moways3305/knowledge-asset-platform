@@ -38,10 +38,6 @@ from app.services.identity import load_user_with_roles
 
 _PROVIDER = "workbuddy"
 _CAPABILITY = "qa"
-# 自助 token 完全跟随绑定用户的实时 KAP 权限。字段仍写模型合法最大值以兼容旧表结构，
-# agent gateway 会按精确 self-service identifier 跳过 registry ceiling。
-_MAX_CONF = "L5"
-_MAX_AI = "A4"
 _WINDOWS_ABSOLUTE_EXE = re.compile(r"^[A-Za-z]:\\.+\.exe$", re.IGNORECASE)
 _WINDOWS_INVALID_SEGMENT_CHARS = frozenset('<>:"/|?*')
 _WINDOWS_RESERVED_NAMES = frozenset(
@@ -265,8 +261,6 @@ async def regenerate(
             agent_identifier=_identifier(caller.user_id),
             agent_name="WorkBuddy 自助接入",
             capability="qa_operations" if operations_enabled else _CAPABILITY,
-            max_confidentiality_level=_MAX_CONF,
-            max_ai_access_level=_MAX_AI,
             token_hash=token_hash,
             enabled=True,
             is_self_service=True,
@@ -280,8 +274,10 @@ async def regenerate(
         rule.token_hash = token_hash  # 旧 token 立即失效
         rule.enabled = True
         rule.capability = "qa_operations" if operations_enabled else _CAPABILITY
-        rule.max_confidentiality_level = _MAX_CONF
-        rule.max_ai_access_level = _MAX_AI
+        # This is a new credential authorized by the owner. A legacy project restriction
+        # applied to the previous token ends when that token is invalidated.
+        rule.allowed_scope = None
+        rule.allowed_project_id = None
         rule.token_rotated_at = now
         rule.token_expires_at = expires_at
         rule.workbuddy_connection_mode = mode

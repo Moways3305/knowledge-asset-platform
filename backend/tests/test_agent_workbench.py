@@ -12,9 +12,9 @@ from sqlalchemy import select
 
 from app.models.agent_registry import AgentWhitelistRule
 from app.models.audit import AuditEvent
-from app.models.ingest import IngestTask
+from app.models.ingest import IngestTask, IngestTaskAiResult
 from app.models.knowledge import KnowledgeAsset, KnowledgeAssetVersion
-from app.models.original_access import OriginalAccessRequest
+from app.models.original_access import AccessGrant, OriginalAccessRequest
 from app.seed.dev_seed import (
     KA_COMPANY_L2,
     KA_COMPANY_L4,
@@ -273,6 +273,7 @@ async def test_self_service_l3_personal_list_detail_and_content_follow_owner(cli
     audit_blob = str([event.extra for event in audits])
     assert "个人原文" not in audit_blob
     assert "returned_chars" in audit_blob
+    assert all(event.extra["channel"] == "bound_workbuddy" for event in audits)
     assert "content_status" in audit_blob
     assert source_ref not in audit_blob
 
@@ -367,6 +368,40 @@ async def test_content_reads_only_current_version_source(client, db_session):
     assert "旧版本正文" not in response.text
 
 
+async def test_company_content_does_not_use_stale_ocr_or_guess_a_legacy_source(client, db_session):
+    asset = await db_session.get(KnowledgeAsset, KA_COMPANY_L2)
+
+    def source(name, text, version_id):
+        return IngestTask(
+            source="path_b_upload",
+            source_file_name=name,
+            source_file_mime_type="text/plain",
+            source_file_ref=client._kap_storage.save(text.encode(), original_name=name),
+            result_asset_id=asset.id,
+            result_version_id=version_id,
+            status="completed",
+            created_by=USER_CONSULTANT,
+        )
+
+    first = source("company.txt", "当前源文件", asset.current_version_id)
+    first.source_file_hash = "0" * 64
+    first.ai_result = IngestTaskAiResult(
+        extracted_text="旧识别结果", extraction_status="extracted", ocr_status="succeeded"
+    )
+    db_session.add(first)
+    await _insert_rule(db_session, self_service=True)
+    endpoint = f"/api/v1/agent-gateway/knowledge/{asset.id}/content"
+    page = await client.get(endpoint, headers=_bearer())
+    assert page.status_code == 200 and page.json()["content"] == "当前源文件"
+
+    first.result_version_id = None
+    db_session.add(source("other.txt", "另一份旧文件", None))
+    await db_session.commit()
+    page = await client.get(endpoint, headers=_bearer())
+    assert page.status_code == 200
+    assert page.json()["content"] == "" and not page.json()["content_available"]
+
+
 async def test_content_denies_hidden_assets_and_missing_original_right(client, db_session):
     await _insert_rule(db_session, bound_user_id=USER_BOSS, self_service=True)
     other_personal = await client.get(
@@ -380,6 +415,18 @@ async def test_content_denies_hidden_assets_and_missing_original_right(client, d
     assert nonmember_project.status_code == 403
     assert nonmember_project.json()["detail"]["denied_reason"] == "original_requires_request"
 
+    executive = await client.get(
+        f"/api/v1/agent-gateway/knowledge/{KA_COMPANY_L5}/content", headers=_bearer()
+    )
+    assert executive.status_code == 200
+    event = await db_session.scalar(
+        select(AuditEvent).where(
+            AuditEvent.action == "agent.knowledge_content_viewed",
+            AuditEvent.target_id == KA_COMPANY_L5,
+        )
+    )
+    assert event.severity == "warning" and event.extra["risk_level"] == "high"
+
     consultant_token = "kgw_workbench_consultant_content"
     await _insert_rule(
         db_session,
@@ -388,11 +435,66 @@ async def test_content_denies_hidden_assets_and_missing_original_right(client, d
         self_service=True,
     )
     denied = await client.get(
-        f"/api/v1/agent-gateway/knowledge/{KA_COMPANY_L2}/content",
+        f"/api/v1/agent-gateway/knowledge/{KA_COMPANY_L5}/content",
         headers=_bearer(consultant_token),
     )
-    assert denied.status_code == 403
-    assert denied.json()["detail"]["denied_reason"] == "original_requires_request"
+    assert denied.status_code == 404
+
+    service_token = "kgw_independent_consultant_content"
+    await _insert_rule(db_session, token=service_token, bound_user_id=USER_CONSULTANT)
+    service = await client.get(
+        f"/api/v1/agent-gateway/knowledge/{KA_COMPANY_L2}/content", headers=_bearer(service_token)
+    )
+    assert service.status_code == 403
+    assert service.json()["detail"]["denied_reason"] == "original_requires_request"
+
+
+async def test_project_locked_rule_limits_cards_detail_and_content(client, db_session):
+    await _insert_rule(
+        db_session,
+        bound_user_id=USER_BOSS,
+        allowed_scope="project",
+        allowed_project_id=PROJECT_ALPHA,
+    )
+    base = "/api/v1/agent-gateway/knowledge"
+    for path in (base, f"{base}/recent"):
+        response = await client.get(path, headers=_bearer(), params={"limit": 20})
+        assert response.status_code == 200
+        cards = response.json()["items"]
+        assert cards and all(card["project_id"] == str(PROJECT_ALPHA) for card in cards)
+    for asset_id in (KA_COMPANY_L2, KA_PROJECT_BETA_L3):
+        for suffix in ("", "/summary", "/content"):
+            response = await client.get(f"{base}/{asset_id}{suffix}", headers=_bearer())
+            assert response.status_code == 404
+
+
+async def test_personal_connector_follows_web_preview_as_project_grant_changes(client, db_session):
+    await _insert_rule(db_session, bound_user_id=USER_CONSULTANT, self_service=True, max_conf="L2")
+    web_headers = {"X-Dev-User-Id": str(USER_CONSULTANT)}
+    asset_id = KA_PROJECT_BETA_L3
+    content_url = f"/api/v1/agent-gateway/knowledge/{asset_id}/content"
+    preview_url = f"/api/v1/knowledge/{asset_id}/preview"
+
+    async def assert_access(expected):
+        preview = await client.post(preview_url, headers=web_headers)
+        content = await client.get(content_url, headers=_bearer())
+        assert preview.status_code == content.status_code == expected
+        detail = await client.get(f"/api/v1/agent-gateway/knowledge/{asset_id}", headers=_bearer())
+        assert detail.json()["can_view_original"] is (expected == 200)
+
+    await assert_access(403)
+    grant = AccessGrant(
+        asset_id=asset_id,
+        grantee_user_id=USER_CONSULTANT,
+        granted_by_user_id=USER_BOSS,
+        status="active",
+    )
+    db_session.add(grant)
+    await db_session.commit()
+    await assert_access(200)
+    grant.status = "revoked"
+    await db_session.commit()
+    await assert_access(403)
 
 
 async def test_summary_others_personal_not_discoverable(client, db_session):
@@ -589,6 +691,49 @@ async def test_original_access_mine_lists_request(client, db_session):
         "expires_at",
     }
     _no_leak(r.text)
+
+
+async def test_project_locked_workflow_lists_and_counts_follow_project(client, db_session):
+    projects = ((PROJECT_ALPHA, KA_PROJECT_ALPHA), (PROJECT_BETA, KA_PROJECT_BETA_L3))
+    await _seed_request(db_session, requester=USER_PROJECT_MANAGER, asset_id=KA_COMPANY_L4)
+    for project_id, asset_id in projects:
+        await _insert_rule(
+            db_session,
+            token=str(project_id),
+            bound_user_id=USER_PROJECT_MANAGER,
+            allowed_scope="project",
+            allowed_project_id=project_id,
+        )
+        db_session.add(
+            IngestTask(
+                source="path_b_upload",
+                source_file_ref=client._kap_storage.save(b"test", original_name="document.txt"),
+                source_file_name="document.txt",
+                status="pending_confirmation",
+                target_scope="project",
+                target_project_id=project_id,
+                created_by=USER_PROJECT_MANAGER,
+            )
+        )
+        await _seed_request(
+            db_session, requester=USER_PROJECT_MANAGER, asset_id=asset_id, project_id=project_id
+        )
+
+    for project_id, asset_id in projects:
+        headers = _bearer(str(project_id))
+        todos = await client.get(TODOS, headers=headers, params={"limit": 100})
+        reviews = await client.get(REVIEWS, headers=headers)
+        requests = await client.get(OAR, headers=headers, params={"box": "mine"})
+        assert todos.status_code == reviews.status_code == requests.status_code == 200
+        items = todos.json()["items"]
+        counts = todos.json()["counts"]
+        assert all(it["project_id"] == str(project_id) for it in items)
+        assert counts["original_access_mine"] == 1
+        assert counts["ingest"] == sum(it["type"] == "ingest" for it in items) >= 1
+        assert counts["reviews"] == reviews.json()["total"] == int(project_id == PROJECT_ALPHA)
+        assert all(it["project_id"] == str(project_id) for it in reviews.json()["items"])
+        assert requests.json()["total"] == 1
+        assert requests.json()["items"][0]["asset_id"] == str(asset_id)
 
 
 async def test_original_access_ceiling_masks_title(client, db_session):
