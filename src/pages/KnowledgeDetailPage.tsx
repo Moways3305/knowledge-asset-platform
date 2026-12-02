@@ -1,3 +1,5 @@
+import { useRef } from "react";
+import { useDialogSurface } from "../components/useDialogSurface";
 import { RestoreAssetButton } from "../components/operations/AssetTools";
 import {
   Archive,
@@ -57,8 +59,7 @@ export default function KnowledgeDetailPage() {
     previewLoading,
     setRequestOpen,
     oaBusy,
-    setPreviewOpen,
-    setPreviewEntry,
+    closePreview,
     previewError,
     oaError,
     oaNote,
@@ -103,6 +104,8 @@ export default function KnowledgeDetailPage() {
     handleRequestOriginal,
     requestReason,
   } = useKnowledgeDetail();
+  const previewSurface = useRef<HTMLDivElement>(null);
+  const previewDialog = useDialogSurface(previewOpen, previewSurface, closePreview);
 
   if (loading) {
     return (
@@ -269,10 +272,10 @@ export default function KnowledgeDetailPage() {
                   type="button"
                   className="btn-primary"
                   onClick={() => void handlePreviewOriginal()}
-                  disabled={previewLoading}
+                  aria-busy={previewLoading}
                 >
                   <Eye size={16} aria-hidden="true" />
-                  {previewLoading ? "打开中…" : "预览原文"}
+                  预览原文
                 </button>
               ) : pendingOriginal ? (
                 <Link className="btn-secondary" to="/original-access?box=mine">
@@ -298,8 +301,7 @@ export default function KnowledgeDetailPage() {
                 key={asset.id}
                 asset={asset}
                 onSaved={() => {
-                  setPreviewOpen(false);
-                  setPreviewEntry(null);
+                  closePreview();
                   setLoadAttempt((value) => value + 1);
                 }}
               />
@@ -308,7 +310,7 @@ export default function KnowledgeDetailPage() {
         />
       </header>
 
-      {(previewError || oaError || oaNote || publicationNote) && (
+      {((previewError && !previewOpen) || oaError || oaNote || publicationNote) && (
         <div
           className={
             previewError || oaError ? "kdetail-alert is-error" : "kdetail-alert is-success"
@@ -730,8 +732,10 @@ export default function KnowledgeDetailPage() {
         />
       )}
 
-      {previewOpen && previewEntry && (
+      {previewOpen && (
         <div
+          ref={previewSurface}
+          {...previewDialog}
           className="preview-modal-backdrop"
           role="dialog"
           aria-modal="true"
@@ -741,17 +745,33 @@ export default function KnowledgeDetailPage() {
             <div className="preview-modal-head">
               <div>
                 <div className="preview-modal-kicker">原文预览</div>
-                <h3>{previewEntry.documentTitle || asset.title}</h3>
+                <h3>{previewEntry?.documentTitle || asset.title}</h3>
               </div>
-              <button
-                className="preview-modal-close"
-                onClick={() => setPreviewOpen(false)}
-                aria-label="关闭预览"
-              >
+              <button className="preview-modal-close" onClick={closePreview} aria-label="关闭预览">
                 ×
               </button>
             </div>
-            <OnlyOfficePreview entry={previewEntry} />
+            {previewEntry ? (
+              <OnlyOfficePreview entry={previewEntry} />
+            ) : (
+              <div className="preview-modal-frame-wrap">
+                {previewError ? (
+                  <div className="preview-modal-failure" role="alert">
+                    <p>{previewError}</p>
+                    <button
+                      className="btn-small-primary"
+                      onClick={() => void handlePreviewOriginal()}
+                    >
+                      重新打开预览
+                    </button>
+                  </div>
+                ) : (
+                  <div className="preview-modal-loading preview-entry-pending" role="status">
+                    正在打开原文…
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
       )}

@@ -762,6 +762,39 @@ describe("AI workspace lifecycle", () => {
       expect(api.createWorkspaceSession).not.toHaveBeenCalled();
     },
   );
+  it("confirms copying in place only after the clipboard accepts the document", async () => {
+    let resolveCopy!: () => void;
+    const writeText = vi
+      .fn()
+      .mockReturnValueOnce(
+        new Promise<void>((resolve) => {
+          resolveCopy = resolve;
+        }),
+      )
+      .mockRejectedValueOnce(new Error("clipboard unavailable"));
+    const previous = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    try {
+      mount();
+      await settle();
+      fireEvent.click(screen.getByRole("button", { name: /工作文档.*点击预览和编辑/ }));
+      const button = screen.getByRole("button", { name: "复制文档" });
+      fireEvent.click(button);
+      expect(screen.queryByRole("button", { name: "已复制文档" })).not.toBeInTheDocument();
+      await act(async () => resolveCopy());
+      expect(screen.getByRole("button", { name: "已复制文档" })).toBe(button);
+      await settle(2001);
+      expect(screen.getByRole("button", { name: "复制文档" })).toBe(button);
+      fireEvent.click(button);
+      await settle();
+      expect(screen.getByRole("alert")).toHaveTextContent("无法访问剪贴板");
+      expect(screen.queryByRole("button", { name: "已复制文档" })).not.toBeInTheDocument();
+    } finally {
+      if (previous) Object.defineProperty(navigator, "clipboard", previous);
+      else Reflect.deleteProperty(navigator, "clipboard");
+    }
+  });
+
   it("keeps the same workspace and unsent drafts while entering and leaving an Agent", async () => {
     mount();
     await settle();

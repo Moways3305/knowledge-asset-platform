@@ -1452,27 +1452,25 @@
   margin-top: 5px;
 }
 
-.upload77-batch-progress progress {
-  display: block;
-  width: 100%;
-  max-width: 86px;
-  height: 5px;
-  margin: 0 0 4px;
-  accent-color: #72809d;
+.upload77-batch-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
-
-.upload77-batch-progress.is-processing progress {
-  accent-color: #1f5f9f;
+.upload77-batch-count {
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
 }
-
-.upload77-batch-progress.is-success progress {
-  accent-color: #16794b;
+@media (prefers-reduced-motion: no-preference) {
+  .upload77-batch-progress.is-processing svg {
+    animation: upload-batch-wait 1s linear infinite;
+  }
+  @keyframes upload-batch-wait {
+    to {
+      transform: rotate(360deg);
+    }
+  }
 }
-
-.upload77-batch-progress.is-failed progress {
-  accent-color: #a12c26;
-}
-
 .upload77-batch-progress.is-processing .upload77-batch-state {
   color: #1f5f9f;
 }

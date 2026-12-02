@@ -10,6 +10,8 @@ import { MarkdownView } from "../knowledge/OnlyOfficePreview";
 import { workspaceError } from "./useWorkspaceData";
 import { WorkspaceIconButton } from "./WorkspaceTooltip";
 
+const clipboardError = "无法访问剪贴板，可在编辑视图中选择文本复制，或下载文档。";
+
 export interface ArtifactDraft {
   content: string;
   title: string;
@@ -80,11 +82,16 @@ export default function ArtifactPanel({
   const [error, setError] = useState("");
   const [conflict, setConflict] = useState(false);
   const [discardConfirm, setDiscardConfirm] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const copyAttempt = useRef(0);
+  const copyTimer = useRef<number>();
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
+      window.clearTimeout(copyTimer.current);
+      copyAttempt.current += 1;
     };
   }, []);
   const previewScroll = useRef<HTMLDivElement>(null);
@@ -190,11 +197,20 @@ export default function ArtifactPanel({
     }
   }
   async function copy() {
+    const attempt = ++copyAttempt.current;
+    window.clearTimeout(copyTimer.current);
+    setCopied(false);
     try {
       await navigator.clipboard.writeText(current.content);
+      if (attempt !== copyAttempt.current) return;
+      setCopied(true);
+      setError((previous) => (previous === clipboardError ? "" : previous));
       setNotice("已复制文档");
+      copyTimer.current = window.setTimeout(() => setCopied(false), 2000);
     } catch {
-      setError("无法访问剪贴板，可在编辑视图中选择文本复制，或下载文档。");
+      if (attempt !== copyAttempt.current) return;
+      setNotice("");
+      setError(clipboardError);
     }
   }
   function download() {
@@ -221,8 +237,11 @@ export default function ArtifactPanel({
           <span>{current.title}</span>
         </span>
         <div className="aw-inline-actions">
-          <WorkspaceIconButton label="复制文档" onClick={() => void copy()}>
-            <Copy />
+          <WorkspaceIconButton
+            label={copied ? "已复制文档" : "复制文档"}
+            onClick={() => void copy()}
+          >
+            {copied ? <Check className="aw-copy-success" /> : <Copy />}
           </WorkspaceIconButton>
           <WorkspaceIconButton label="下载文档" onClick={download}>
             <Download />

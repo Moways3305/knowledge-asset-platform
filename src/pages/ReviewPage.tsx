@@ -139,7 +139,6 @@ export default function ReviewPage() {
           </label>
         </div>
         <div className="gw-toolbar-actions">
-          <span className="gw-total">共 {items.length} 条</span>
           {eligibleItems.length === 0 && <span className="gw-muted">当前没有可确认的待审核项</span>}
         </div>
       </div>
@@ -151,6 +150,7 @@ export default function ReviewPage() {
       )}
 
       <BulkSelectionRail
+        idleLabel={`共 ${items.length} 条`}
         selectedCount={selectedEligible.length + selectedEvidence.length}
         pageSelectedCount={selectedEligible.length + selectedEvidence.length}
         matchingCount={
@@ -164,51 +164,47 @@ export default function ReviewPage() {
         onClear={() => setSelectedIds([])}
       >
         {selectedEligible.length > 0 && (
-          <>
-            {" "}
-            <button
-              className="gw-action is-primary"
-              disabled={bulkBusy}
-              onClick={() => setBulkAction("approve")}
-              type="button"
-            >
-              批量确认（{selectedEligible.length}）
-            </button>
-            <button
-              className="gw-action is-danger"
-              disabled={bulkBusy}
-              onClick={() => {
-                setRejectReason("");
-                setRejectError(null);
-                setBulkAction("reject");
-              }}
-              type="button"
-            >
-              批量拒绝（{selectedEligible.length}）
-            </button>
-          </>
+          <button
+            className="gw-action is-primary"
+            disabled={bulkBusy}
+            onClick={() => setBulkAction("approve")}
+            type="button"
+          >
+            批量确认（{selectedEligible.length}）
+          </button>
+        )}
+        {selectedEligible.length > 0 && (
+          <button
+            className="gw-action is-danger"
+            disabled={bulkBusy}
+            onClick={() => {
+              setRejectReason("");
+              setRejectError(null);
+              setBulkAction("reject");
+            }}
+            type="button"
+          >
+            批量拒绝（{selectedEligible.length}）
+          </button>
         )}
         {selectedEvidence.length > 0 && (
-          <>
-            {" "}
-            <button
-              className="gw-action is-primary"
-              type="button"
-              disabled={evidenceBusy || selectedEvidence.length === 0}
-              onClick={() => {
-                const projects = new Set(selectedEvidence.map((item) => item.target_project_id));
-                if (projects.size !== 1) {
-                  setFeedback({ tone: "error", text: "批量补证据只能选择同一项目的任务。" });
-                  return;
-                }
-                setEvidenceTarget(selectedEvidence[0]);
-                setEvidenceReviewIds(selectedEvidence.map((item) => item.id));
-                setEvidenceDescription("");
-              }}
-            >
-              批量补充证据（{selectedEvidence.length}）
-            </button>
-          </>
+          <button
+            className="gw-action is-primary"
+            type="button"
+            disabled={evidenceBusy || selectedEvidence.length === 0}
+            onClick={() => {
+              const projects = new Set(selectedEvidence.map((item) => item.target_project_id));
+              if (projects.size !== 1) {
+                setFeedback({ tone: "error", text: "批量补证据只能选择同一项目的任务。" });
+                return;
+              }
+              setEvidenceTarget(selectedEvidence[0]);
+              setEvidenceReviewIds(selectedEvidence.map((item) => item.id));
+              setEvidenceDescription("");
+            }}
+          >
+            批量补充证据（{selectedEvidence.length}）
+          </button>
         )}
       </BulkSelectionRail>
 

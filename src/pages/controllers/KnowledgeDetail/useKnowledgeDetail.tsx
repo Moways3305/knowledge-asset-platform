@@ -82,20 +82,29 @@ export function useKnowledgeDetail() {
     }
   }
 
+  const previewRequest = useRef(0);
+  function closePreview() {
+    previewRequest.current += 1;
+    setPreviewOpen(false);
+    setPreviewLoading(false);
+    setPreviewEntry(null);
+    setPreviewError(null);
+  }
   async function handlePreviewOriginal() {
     if (!id) return;
-    const request = requestRef.current;
+    const request = ++previewRequest.current;
+    setPreviewEntry(null);
+    setPreviewOpen(true);
     setPreviewLoading(true);
     setPreviewError(null);
     try {
       const issued = await issuePreview(id);
-      if (request !== requestRef.current) return;
+      if (request !== previewRequest.current) return;
       const entry = await fetchPreviewEntry(issued.preview_entry_url);
-      if (request !== requestRef.current) return;
+      if (request !== previewRequest.current) return;
       setPreviewEntry(entry);
-      setPreviewOpen(true);
     } catch (error) {
-      if (request !== requestRef.current) return;
+      if (request !== previewRequest.current) return;
       setPreviewError(safeActionError(error, "原文预览暂时无法打开，请稍后再试。"));
       if (error instanceof ApiError && [401, 403, 404].includes(error.status)) {
         // Re-read current access instead of leaving a revoked grant marked as
@@ -105,7 +114,7 @@ export function useKnowledgeDetail() {
         setLoadAttempt((value) => value + 1);
       }
     } finally {
-      if (request === requestRef.current) setPreviewLoading(false);
+      if (request === previewRequest.current) setPreviewLoading(false);
     }
   }
 
@@ -259,6 +268,7 @@ export function useKnowledgeDetail() {
       });
     return () => {
       requestRef.current += 1;
+      previewRequest.current += 1;
     };
   }, [id, loadAttempt, historyKey]);
   return {
@@ -277,8 +287,7 @@ export function useKnowledgeDetail() {
     previewLoading,
     setRequestOpen,
     oaBusy,
-    setPreviewOpen,
-    setPreviewEntry,
+    closePreview,
     previewError,
     oaError,
     oaNote,

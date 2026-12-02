@@ -100,19 +100,26 @@ export default function PendingBatchActions({
     warningNotices,
   } = usePendingBatchReviewController(tasks, flow);
 
+  const progress = flow.batchProgressLabel ? (
+    <span className="upload77-batch-count" role="status">
+      {flow.batchProgressLabel}
+    </span>
+  ) : null;
+
   if (
     !confirmOpen &&
     !rejectOpen &&
     liveSelectedConfirmTasks.length === 0 &&
     selectedRejectTasks.length === 0
   ) {
-    return null;
+    return progress;
   }
 
   const GovernedConfirmSurface = stage === "review" ? NamingReviewWorkspace : ConfirmDialog;
 
   return (
     <>
+      {!confirmOpen && !rejectOpen && progress}
       <PendingBatchActionBar
         busy={flow.batchBusy}
         confirmCount={selectedConfirmTasks.length}
@@ -187,6 +194,7 @@ export default function PendingBatchActions({
         onCancel={requestCloseReview}
         onConfirm={stage === "target" ? () => void advanceTarget() : submitBatchReview}
       >
+        {flow.batchBusy && progress}
         {stage === "target" ? (
           <PendingBatchTargetStep
             flow={flow}

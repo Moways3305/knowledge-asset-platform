@@ -103,6 +103,7 @@ describe("version workflow", () => {
     fireEvent.click(screen.getByRole("button", { name: "查看差异" }));
     await waitFor(() => expect(compareVersions).toHaveBeenCalledWith("old", "v1", "v2"));
     expect(await screen.findByText("旧摘要")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "版本 · 有变化" })).toHaveFocus();
     expect(screen.getByText("新摘要")).toBeInTheDocument();
   });
   it("hides upload for readers and shows the current replacement", async () => {
