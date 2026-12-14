@@ -708,7 +708,7 @@ async def test_update_kb_init_merges_chat_and_embedding_after_upstream_success(
         assert token not in response.text
 
 
-async def test_update_kb_init_allows_embedding_switch_when_files_exist(client, wk, db_session):
+async def test_update_kb_init_requires_migration_when_files_exist(client, wk, db_session):
     wk.models["server-embedding-next"] = {
         "id": "server-embedding-next",
         "name": "embedding-next",
@@ -736,16 +736,18 @@ async def test_update_kb_init_allows_embedding_switch_when_files_exist(client, w
         model["model_ref"] for model in models if model["name"] == "embedding-next"
     )
 
+    previous = mp.embedding_model_id
     response = await client.put(
         f"{BASE}/kb-configs/{mp.id}/initialization",
         headers=_hdr(USER_ADMIN_ONLY),
         json={"embedding_model_ref": embedding_ref},
     )
 
-    assert response.status_code == 200, response.text
-    assert wk.last_init["config"]["embeddingModelId"] == "server-embedding-next"
+    assert response.status_code == 409, response.text
+    assert response.json()["detail"]["denied_reason"] == "weknora_embedding_migration_required"
+    assert wk.last_init is None
     await db_session.refresh(mp)
-    assert mp.embedding_model_id == "server-embedding-next"
+    assert mp.embedding_model_id == previous
     for token in ("server-embedding-next", "wk-kb-company"):
         assert token not in response.text
 
@@ -1087,3 +1089,92 @@ async def test_health_config_flags_missing_model_ref_secret(client, monkeypatch)
     r = await client.get("/health/config")
     assert r.status_code == 200
     assert "WEKNORA_MODEL_REF_SECRET" in r.json()["missing_config"]
+
+
+@pytest.mark.parametrize("vision_id", [None, "new-vision"])
+async def test_partial_model_write_preserves_unrelated_091_settings(wk, monkeypatch, vision_id):
+    from app.core.config import get_settings
+    from app.services.weknora_models import write_kb_models
+
+    monkeypatch.setattr(get_settings(), "weknora_partial_kb_updates", True)
+    kb = {
+        "summary_model_id": "old-chat",
+        "embedding_model_id": "mid-emb",
+        "knowledge_count": 12,
+        "storage_backend_id": "remote-bucket",
+        "vlm_config": {"enabled": False, "model_name": "legacy", "api_key": _SECRET},
+        "asr_config": {"enabled": False, "model_id": "old-asr"},
+        "question_generation_config": {"model_id": "different-model"},
+        "chunking_config": {"separators": [], "chunk_overlap": 0},
+    }
+    await write_kb_models(
+        wk,
+        "wk-kb",
+        kb,
+        chat_id="next-chat",
+        embedding_id="mid-emb",
+        vision_id=vision_id,
+        trace_id=None,
+    )
+    expected = {"llmModelId": "next-chat"}
+    if vision_id:
+        expected["vlm_config"] = {"enabled": True, "model_id": vision_id}
+    assert wk.last_init["config"] == expected
+
+
+@pytest.mark.parametrize(
+    "count, state, expected",
+    [
+        (1, False, "weknora_embedding_migration_required"),
+        (0, True, "weknora_embedding_migration_required"),
+        (0, None, "weknora_kb_file_state_unknown"),
+        (0, False, None),
+    ],
+)
+async def test_embedding_change_checks_actual_file_state(wk, monkeypatch, count, state, expected):
+    from unittest.mock import AsyncMock
+
+    from app.core.config import get_settings
+    from app.services.weknora_models import write_kb_models
+
+    monkeypatch.setattr(get_settings(), "weknora_partial_kb_updates", True)
+    wk.get_initialization_config = AsyncMock(return_value={"hasFiles": state})
+    operation = write_kb_models(
+        wk,
+        "wk-kb",
+        {"embedding_model_id": "previous", "knowledge_count": count},
+        chat_id="chat",
+        embedding_id="next",
+        trace_id="request-id",
+    )
+    if expected:
+        with pytest.raises(WeKnoraError) as caught:
+            await operation
+        assert caught.value.code == expected
+        assert wk.last_init is None
+    else:
+        await operation
+        assert wk.last_init["config"] == {"llmModelId": "chat", "embeddingModelId": "next"}
+
+
+async def test_embedding_switch_rechecks_racing_upload_without_replaying_put(wk):
+    from unittest.mock import AsyncMock
+
+    from app.services.weknora_models import write_kb_models
+
+    wk.get_initialization_config = AsyncMock(side_effect=[{"hasFiles": False}, {"hasFiles": True}])
+    wk.update_initialization_config = AsyncMock(
+        side_effect=WeKnoraError("upstream", _SECRET, status_code=400)
+    )
+    with pytest.raises(WeKnoraError) as error:
+        await write_kb_models(
+            wk,
+            "wk-kb",
+            {"embedding_model_id": "old"},
+            chat_id="chat",
+            embedding_id="new",
+            trace_id=None,
+        )
+    assert error.value.code == "weknora_embedding_migration_required"
+    assert _SECRET not in str(error.value)
+    wk.update_initialization_config.assert_awaited_once()

@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, Literal, TypeAlias
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.core.errors import denied as _denied  # noqa: F401
 from app.models.identity import Project, User
 from app.models.indexing_job import IndexingOperationJob
@@ -506,12 +507,63 @@ def _dict(value: Any) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
-def _kb_update_config(kb: dict[str, Any]) -> dict[str, Any]:
-    """Convert the current KB resource to WeKnora's complete update DTO.
+async def write_kb_models(
+    client: _CheckClient,
+    kb_id: str,
+    kb: dict[str, Any],
+    *,
+    chat_id: str,
+    embedding_id: str,
+    vision_id: str | None = None,
+    trace_id: str | None,
+) -> None:
+    """Preserve unrelated KB settings across the WeKnora 0.9.0 → 0.9.1 contract change."""
+    previous = kb.get("embedding_model_id")
+    changing_embedding = bool(previous and embedding_id and previous != embedding_id)
+    if changing_embedding:
+        # WeKnora only permits in-place switches on empty KBs. Query fresh file
+        # state on a switch, never on routine uploads or chat-only updates.
+        count = kb.get("knowledge_count")
+        if isinstance(count, int) and count > 0:
+            raise _migration_required()
+        state = await client.get_initialization_config(kb_id, trace_id=trace_id)
+        if state.get("hasFiles") is True:
+            raise _migration_required()
+        if state.get("hasFiles") is not False:
+            raise WeKnoraError("weknora_kb_file_state_unknown", "无法确认知识库是否为空")
 
-    The current WeKnora PUT handler treats omitted non-pointer fields as zero values, so preserving
-    the existing KB resource is required even when KAP changes only one model slot.
-    """
+    partial = get_settings().weknora_partial_kb_updates
+    config = {} if partial else _legacy_kb_config(kb)
+    config["llmModelId"] = chat_id
+    if not partial or (embedding_id and previous != embedding_id):
+        config["embeddingModelId"] = embedding_id
+    if vision_id:
+        vlm = dict(_dict(config.get("vlm_config")))
+        vlm.update({"enabled": True, "model_id": vision_id})
+        config["vlm_config"] = vlm
+        if not partial:
+            config["multimodal"] = {"enabled": True}
+    try:
+        await client.update_initialization_config(kb_id, config=config, trace_id=trace_id)
+    except WeKnoraError as exc:
+        # An upload may have finished between preflight and PUT. Never replay a write.
+        if changing_embedding and exc.status_code == 400:
+            state = await client.get_initialization_config(kb_id, trace_id=trace_id)
+            if state.get("hasFiles") is True:
+                raise _migration_required() from exc
+        raise
+
+
+def _migration_required() -> WeKnoraError:
+    return WeKnoraError(
+        "weknora_embedding_migration_required",
+        "知识库已有文件，请通过知识库迁移更换嵌入模型",
+        status_code=409,
+    )
+
+
+def _legacy_kb_config(kb: dict[str, Any]) -> dict[str, Any]:
+    """WeKnora through 0.9.0 resets omitted fields, so merge its full resource."""
     chunking = _dict(kb.get("chunking_config"))
     vlm = dict(_dict(kb.get("vlm_config")))
     asr = dict(_dict(kb.get("asr_config")))
@@ -739,30 +791,23 @@ async def update_kb_init(
     if "rerank" in resolved:
         raise _denied(422, "weknora_model_slot_unsupported", "当前底座不支持按知识库更新重排模型")
 
-    # PUT 接口要求完整配置。先读取现有资源，只在内存中合并本次模型变更。
     current_kb = await client.get_kb(mp.weknora_kb_id, trace_id=trace_id)
-    config = _kb_update_config(current_kb)
-    if "chat" in resolved:
-        config["llmModelId"] = resolved["chat"]
-    if not str(config.get("llmModelId") or "").strip():
+    chat_id = str(resolved.get("chat") or current_kb.get("summary_model_id") or "")
+    if not chat_id.strip():
         raise _denied(
             409, "weknora_kb_chat_model_missing", "知识库当前未配置问答模型，请先选择问答模型"
         )
-
     current_embedding = str(current_kb.get("embedding_model_id") or mp.embedding_model_id or "")
     next_embedding = resolved.get("embedding", current_embedding)
-    # 允许在已有文件的知识库上切换 embedding：配置即时更新并回写绑定；存量文档由
-    # 「重新解析」流程重新向量化，切换后先重解析再检索，避免新旧向量空间混用。
-    config["embeddingModelId"] = next_embedding
-
-    if "vllm" in resolved:
-        vlm = dict(_dict(config.get("vlm_config")))
-        vlm.update({"enabled": True, "model_id": resolved["vllm"]})
-        config["vlm_config"] = vlm
-        config["multimodal"] = {"enabled": True}
-
-    # 失败抛 WeKnoraError；此调用之前不写 mapping，失败时数据库和现有索引保持不变。
-    await client.update_initialization_config(mp.weknora_kb_id, config=config, trace_id=trace_id)
+    await write_kb_models(
+        client,
+        mp.weknora_kb_id,
+        current_kb,
+        chat_id=chat_id,
+        embedding_id=next_embedding,
+        vision_id=resolved.get("vllm"),
+        trace_id=trace_id,
+    )
     if next_embedding:
         mp.embedding_model_id = next_embedding
     # 成功：init_failed 映射恢复 active（与 ensure-initialized 语义一致）。

@@ -42,6 +42,9 @@ class _FakeWeKnora:
         if self.fail_initialize:
             raise WeKnoraError("weknora_init_failed", "unsafe upstream detail")
 
+    async def get_initialization_config(self, kb_id, *, trace_id=None):
+        return {"hasFiles": False}
+
     async def get_kb(self, kb_id, *, trace_id=None):
         return {
             "summary_model_id": "test-chat",

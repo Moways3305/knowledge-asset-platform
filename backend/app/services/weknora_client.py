@@ -742,7 +742,7 @@ class WeKnoraClient:
     ) -> dict[str, Any]:
         """按当前 WeKnora 契约更新已有 KB，不触发重新初始化或重建。
 
-        `llmModelId` 是必填字段；其余完整配置由上层从当前 KB 读取后合并。旧版
+        `llmModelId` 是必填字段；其余字段由上层按底座是否支持部分更新构造。旧版
         snake_case `*_model_id` 字段在此 fail closed，避免再次向生产发送无效协议。
         """
         legacy_keys = {

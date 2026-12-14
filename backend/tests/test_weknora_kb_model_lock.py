@@ -46,6 +46,9 @@ class _FakeKbClient:
     async def initialize_kb(self, kb_id, *, trace_id=None, **kw):
         return None
 
+    async def get_initialization_config(self, kb_id, *, trace_id=None):
+        return {"hasFiles": False}
+
     async def get_kb(self, kb_id, *, trace_id=None):
         return {
             "summary_model_id": "chat-default",

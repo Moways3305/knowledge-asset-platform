@@ -32,7 +32,7 @@ from app.schemas.enums import KnowledgeScope
 from app.services.job_execution import try_execution_lock
 from app.services.weknora_client import NullWeKnoraClient, WeKnoraClient, WeKnoraError
 from app.services.weknora_model_selection import ResolvedModels
-from app.services.weknora_models import _kb_update_config
+from app.services.weknora_models import write_kb_models
 
 # 映射 status 取值：active（已建 + 已初始化，可用）/ init_failed（已建但初始化失败，待重试）。
 _STATUS_ACTIVE = "active"
@@ -71,21 +71,22 @@ async def _switch_embedding_model(
     *,
     trace_id: str | None,
 ) -> None:
-    """把既有 KB 的 embedding 配置切换到显式指定的新模型（取代旧的锁定拒绝）。
-
-    按当前底座契约 PUT 完整配置（从现有 KB 资源读取合并，避免零值覆盖），由调用方重新
-    核对映射后提交绑定。调用方负责对存量文档重新解析（重新向量化），新旧向量空间才不会
-    混用。失败抛 WeKnoraError，由调用方进入可诊断的 index_failed（资产保留、可重试）。
-    """
+    """仅空库可直接切换嵌入模型，已有文件时保留原映射。"""
     current_kb = await client.get_kb(kb_id, trace_id=trace_id)
-    config = _kb_update_config(current_kb)
-    if not str(config.get("llmModelId") or "").strip():
+    chat_id = str(current_kb.get("summary_model_id") or "")
+    if not chat_id.strip():
         raise WeKnoraError(
             "weknora_kb_chat_model_missing",
             "知识库当前未配置问答模型，无法切换嵌入模型",
         )
-    config["embeddingModelId"] = models.embedding_model_id
-    await client.update_initialization_config(kb_id, config=config, trace_id=trace_id)
+    await write_kb_models(
+        client,
+        kb_id,
+        current_kb,
+        chat_id=chat_id,
+        embedding_id=models.embedding_model_id,
+        trace_id=trace_id,
+    )
 
 
 async def _write_kb_config_by_ids(
@@ -105,16 +106,20 @@ async def _write_kb_config_by_ids(
     id 写回，完全不触碰模型记录。
     """
     current_kb = await client.get_kb(kb_id, trace_id=trace_id)
-    config = _kb_update_config(current_kb)
     chat_id = models.chat.model_id if models.chat is not None else models.chat_model_id
     if not chat_id:
         raise WeKnoraError(
             "weknora_init_contract_incomplete",
             "WeKnora 知识库初始化缺少问答模型配置",
         )
-    config["llmModelId"] = chat_id
-    config["embeddingModelId"] = embedding_model_id
-    await client.update_initialization_config(kb_id, config=config, trace_id=trace_id)
+    await write_kb_models(
+        client,
+        kb_id,
+        current_kb,
+        chat_id=chat_id,
+        embedding_id=embedding_model_id,
+        trace_id=trace_id,
+    )
 
 
 async def _find(
@@ -241,7 +246,7 @@ async def resolve_or_create_kb(
     回退 slug（display_name 列留空，可读名另有来源）。命中既有映射不改名（改名走显式 API）。
 
     - 命中 active 映射：直接返回（不重复初始化）。explicit_embedding + 模型不匹配 →
-      自动切换底座 embedding 配置并回写绑定（存量文档需重新解析以重新向量化）。
+      仅空库可直接更换模型，已有文件需走知识库迁移。
     - 命中 init_failed 映射：重试初始化（ensure-initialized），成功翻 active 后返回；失败 raise。
     - 无映射：create_kb → 记录 init_failed 映射 → 初始化 → 成功后翻 active。
 

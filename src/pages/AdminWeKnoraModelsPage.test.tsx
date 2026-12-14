@@ -393,6 +393,30 @@ describe("AdminWeKnoraModelsPage modal workspace", () => {
     expect(screen.getByRole("dialog", { name: "配置“交付方法库”" })).toBeInTheDocument();
   });
 
+  it("only submits edited slots and shows the migration requirement in the open dialog", async () => {
+    vi.mocked(fetchWeknoraModels).mockResolvedValue([
+      ...models,
+      { ...models[1], model_ref: "next-ref", name: "next-embedding" },
+    ]);
+    vi.mocked(updateWeknoraKbInit).mockRejectedValueOnce(
+      new ApiError(409, "rejected", "weknora_embedding_migration_required"),
+    );
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "管理知识库配置" }));
+    fireEvent.click(screen.getByRole("button", { name: "配置" }));
+    const dialog = within(screen.getByRole("dialog", { name: "配置“交付方法库”" }));
+    expect(dialog.queryByLabelText("重排")).not.toBeInTheDocument();
+    const save = dialog.getByRole("button", { name: "保存知识库配置" });
+    expect(save).toBeDisabled();
+    fireEvent.change(dialog.getByLabelText("嵌入"), { target: { value: "next-ref" } });
+    fireEvent.click(save);
+    expect(await dialog.findByRole("alert")).toHaveTextContent("请通过知识库迁移更换嵌入模型");
+    expect(updateWeknoraKbInit).toHaveBeenCalledWith(kb.mapping_id, {
+      embedding_model_ref: "next-ref",
+    });
+    expect(migrateWeknoraKb).not.toHaveBeenCalled();
+  });
+
   it("submits migration only from the wizard completion step", async () => {
     renderPage();
     fireEvent.click(await screen.findByRole("button", { name: "管理知识库配置" }));

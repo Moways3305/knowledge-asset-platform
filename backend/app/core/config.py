@@ -156,6 +156,7 @@ class Settings(BaseSettings):
     # 索引（dev 无 WeKnora 仍可起 app / confirm）。api_key（sk- 前缀）绝不外泄。
     weknora_base_url: str = ""
     weknora_api_key: str = ""
+    weknora_partial_kb_updates: bool = False
     # 建库 + 初始化。embedding 必需（全平台统一、建库后不可改）；chat / rerank /
     # multimodal 可选，配置则随 KB 初始化（POST /initialization/initialize/:kb_id）写入，
     # 确保 KB 一建即可用，而非只有空 embedding。模型 id 是 WeKnora 已注册模型的引用，

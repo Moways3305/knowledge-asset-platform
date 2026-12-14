@@ -85,7 +85,7 @@ class FullFakeWK:
         return None
 
     async def get_initialization_config(self, kb_id, *, trace_id=None):
-        return {}
+        return {"hasFiles": False}
 
     async def get_kb(self, kb_id, *, trace_id=None):
         return {

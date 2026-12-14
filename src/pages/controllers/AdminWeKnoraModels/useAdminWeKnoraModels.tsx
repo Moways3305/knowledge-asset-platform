@@ -61,7 +61,8 @@ export function useAdminWeKnoraModels() {
   const [kbQuery, setKbQuery] = useState("");
   const [kbScope, setKbScope] = useState("all");
   const [kbStatus, setKbStatus] = useState("all");
-  const [kbDraft, setKbDraft] = useState({ chat: "", embedding: "", rerank: "", multimodal: "" });
+  const [kbError, setKbError] = useState<string | null>(null);
+  const [kbDraft, setKbDraft] = useState({ chat: "", embedding: "", multimodal: "" });
   const [foundationDraft, setFoundationDraft] = useState({
     chat: "",
     embedding: "",
@@ -284,38 +285,41 @@ export function useAdminWeKnoraModels() {
 
   const openKbConfig = (config: KbConfigDTO) => {
     setDrawer("knowledge");
+    setKbError(null);
     setKbDraft({
       chat: config.chat?.model_ref ?? "",
       embedding: config.embedding?.model_ref ?? "",
-      rerank: config.rerank?.model_ref ?? "",
       multimodal: config.multimodal?.model_ref ?? "",
     });
     setSelectedKb(config);
   };
 
+  const kbChanges = {
+    chat_model_ref:
+      kbDraft.chat && kbDraft.chat !== selectedKb?.chat?.model_ref ? kbDraft.chat : undefined,
+    embedding_model_ref:
+      kbDraft.embedding && kbDraft.embedding !== selectedKb?.embedding?.model_ref
+        ? kbDraft.embedding
+        : undefined,
+    multimodal_ref:
+      kbDraft.multimodal && kbDraft.multimodal !== selectedKb?.multimodal?.model_ref
+        ? kbDraft.multimodal
+        : undefined,
+  };
+  const hasKbChanges = Object.values(kbChanges).some(Boolean);
+
   const saveKbConfig = async () => {
-    if (
-      !selectedKb ||
-      (!kbDraft.chat && !kbDraft.embedding && !kbDraft.rerank && !kbDraft.multimodal)
-    ) {
-      setError("请至少选择一个模型。");
-      return;
-    }
+    if (!selectedKb || !hasKbChanges) return;
     setBusy(true);
-    setError(null);
+    setKbError(null);
     try {
-      await updateWeknoraKbInit(selectedKb.mapping_id, {
-        chat_model_ref: kbDraft.chat || null,
-        embedding_model_ref: kbDraft.embedding || null,
-        rerank_model_ref: kbDraft.rerank || null,
-        multimodal_ref: kbDraft.multimodal || null,
-      });
+      await updateWeknoraKbInit(selectedKb.mapping_id, kbChanges);
       setSelectedKb(null);
       await load();
       setDrawer("knowledge");
       setNote(`知识库“${selectedKb.kb_name}”配置已保存。`);
     } catch (caught) {
-      setError(kbUpdateErrorMessage(caught));
+      setKbError(kbUpdateErrorMessage(caught));
     } finally {
       setBusy(false);
     }
@@ -377,6 +381,8 @@ export function useAdminWeKnoraModels() {
     selectedKb,
     setSelectedKb,
     saveKbConfig,
+    kbError,
+    hasKbChanges,
     kbDraft,
     setKbDraft,
     migrationKb,
