@@ -20550,6 +20550,18 @@
           "returned_chars": {
             "title": "Returned Chars",
             "type": "integer"
+          },
+          "version_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version Id"
           }
         },
         "required": [
@@ -20602,6 +20614,17 @@
             "title": "Limit",
             "type": "integer"
           },
+          "next_offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Offset"
+          },
           "offset": {
             "title": "Offset",
             "type": "integer"
@@ -20612,11 +20635,11 @@
           }
         },
         "required": [
-          "items",
-          "total",
           "offset",
           "limit",
-          "has_more"
+          "has_more",
+          "items",
+          "total"
         ],
         "title": "WorkbenchKnowledgePageResponse",
         "type": "object"
@@ -20975,6 +20998,10 @@
       },
       "WorkbenchOriginalAccessResponse": {
         "properties": {
+          "has_more": {
+            "title": "Has More",
+            "type": "boolean"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/WorkbenchOriginalAccessItem"
@@ -20982,12 +21009,34 @@
             "title": "Items",
             "type": "array"
           },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "next_offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Offset"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
           "total": {
             "title": "Total",
             "type": "integer"
           }
         },
         "required": [
+          "offset",
+          "limit",
+          "has_more",
           "items",
           "total"
         ],
@@ -21471,6 +21520,10 @@
       },
       "WorkbenchReviewsResponse": {
         "properties": {
+          "has_more": {
+            "title": "Has More",
+            "type": "boolean"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/WorkbenchReviewItem"
@@ -21478,12 +21531,34 @@
             "title": "Items",
             "type": "array"
           },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "next_offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Offset"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
           "total": {
             "title": "Total",
             "type": "integer"
           }
         },
         "required": [
+          "offset",
+          "limit",
+          "has_more",
           "items",
           "total"
         ],
@@ -21558,6 +21633,13 @@
               }
             ],
             "title": "Error Code"
+          },
+          "group_totals": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Group Totals",
+            "type": "object"
           },
           "my_tasks": {
             "items": {
@@ -31246,6 +31328,23 @@
           },
           {
             "in": "query",
+            "name": "version_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Version Id"
+            }
+          },
+          {
+            "in": "query",
             "name": "max_chars",
             "required": false,
             "schema": {
@@ -32117,6 +32216,17 @@
           },
           {
             "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
             "name": "limit",
             "required": false,
             "schema": {
@@ -32302,6 +32412,17 @@
           },
           {
             "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
             "name": "limit",
             "required": false,
             "schema": {
@@ -32375,7 +32496,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/WorkbenchKnowledgeListResponse"
+                  "$ref": "#/components/schemas/WorkbenchKnowledgePageResponse"
                 }
               }
             },
@@ -32402,6 +32523,17 @@
       "get": {
         "operationId": "list_pending_reviews_api_v1_agent_gateway_reviews_pending_get",
         "parameters": [
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
           {
             "in": "query",
             "name": "limit",
@@ -49336,6 +49468,98 @@
           }
         },
         "summary": "Get Workbench Overview",
+        "tags": [
+          "workbench"
+        ]
+      }
+    },
+    "/api/v1/workbench/tasks": {
+      "get": {
+        "operationId": "task_page_api_v1_workbench_tasks_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User-Id"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "kap_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kap Session"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "kap_active_company_role",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kap Active Company Role"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkbenchTaskCenterSection"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Task Page",
         "tags": [
           "workbench"
         ]

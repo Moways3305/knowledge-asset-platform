@@ -435,6 +435,7 @@ async def test_response_is_a_strict_safe_projection(client):
         "status",
         "error_code",
         "summary",
+        "group_totals",
         "priority_items",
         "my_tasks",
         "running_jobs",
@@ -595,3 +596,25 @@ async def test_task_center_does_not_include_review_waiting_for_another_user(clie
     assert len(submitted) == 1
     assert submitted[0]["status"] == "submitted"
     assert submitted[0]["responsibility"] == "由你提交"
+
+
+async def test_task_pages_preserve_group_counts(client, db_session):
+    user_id = await _create_business_user(db_session)
+    for n, status in ((25, "pending_confirmation"), (15, "completed")):
+        for i in range(n):
+            name = f"{status}{i}.txt"
+            db_session.add(
+                IngestTask(
+                    source="path_b_upload",
+                    source_file_ref=f"local/{name}",
+                    source_file_name=name,
+                    status=status,
+                    created_by=user_id,
+                )
+            )
+    await db_session.commit()
+    first = (await client.get(OVERVIEW, headers=_headers(user_id))).json()["task_center"]
+    more = (await client.get("/api/v1/workbench/tasks?offset=20", headers=_headers(user_id))).json()
+    assert first["summary"]["needs_action"] == first["group_totals"]["my_tasks"] == 25
+    assert len({t["task_ref"] for t in first["my_tasks"] + more["my_tasks"]}) == 25
+    assert first["summary"]["completed_today"] == len(first["recent_completed"]) == 15

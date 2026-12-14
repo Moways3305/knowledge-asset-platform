@@ -74,6 +74,7 @@ class WorkbenchTaskSummary(BaseModel):
 
 
 class WorkbenchTaskCenterSection(BaseModel):
+    group_totals: dict[str, int] = Field(default_factory=dict)
     status: WorkbenchSectionStatus
     error_code: str | None = None
     summary: WorkbenchTaskSummary = Field(default_factory=WorkbenchTaskSummary)

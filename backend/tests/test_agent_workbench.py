@@ -252,10 +252,23 @@ async def test_self_service_l3_personal_list_detail_and_content_follow_owner(cli
     assert first.json()["content_available"] is True
     assert first.json()["content_status"] == "available"
     assert first.json()["has_more"] is True
+    assert first.json()["version_id"]
+    for stale in ({}, {"version_id": str(KA_PERSONAL)}):
+        conflict = await client.get(
+            f"/api/v1/agent-gateway/knowledge/{KA_PERSONAL}/content",
+            headers=_bearer(),
+            params={"offset": first.json()["next_offset"], **stale},
+        )
+        assert conflict.status_code == 409
+        assert conflict.json()["detail"]["denied_reason"] == "knowledge_version_changed"
     second = await client.get(
         f"/api/v1/agent-gateway/knowledge/{KA_PERSONAL}/content",
         headers=_bearer(),
-        params={"offset": first.json()["next_offset"], "max_chars": 8000},
+        params={
+            "offset": first.json()["next_offset"],
+            "version_id": first.json()["version_id"],
+            "max_chars": 8000,
+        },
     )
     assert second.status_code == 200
     assert second.json()["content"] == "容仅本人可见"
@@ -612,7 +625,14 @@ async def test_project_entry_ceiling_keeps_folder_and_returns_neutral_empty_resu
         f"/api/v1/agent-gateway/projects/{PROJECT_BETA}/knowledge", headers=_bearer()
     )
     assert response.status_code == 200
-    assert response.json() == {"items": [], "total": 0}
+    assert response.json() == {
+        "items": [],
+        "total": 0,
+        "limit": 30,
+        "offset": 0,
+        "next_offset": None,
+        "has_more": False,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -753,3 +773,13 @@ async def test_original_access_invalid_box_defaults_mine(client, db_session):
     assert r.status_code == 200
     # box 非法 → 回退 mine（不报错、不泄露 inbox）。
     assert all(it["box"] == "mine" for it in r.json()["items"])
+
+
+async def test_project_page_can_continue_without_duplicate_assets(client, db_session):
+    await _insert_rule(db_session, self_service=True)
+    path = f"/api/v1/agent-gateway/projects/{PROJECT_ALPHA}/knowledge"
+    first = (await client.get(path, headers=_bearer(), params={"limit": 1})).json()
+    assert first["total"] > 1 and first["has_more"] and first["next_offset"] == 1
+    rest = (await client.get(path, headers=_bearer(), params={"offset": 1})).json()
+    assert not rest["has_more"] and rest["next_offset"] is None
+    assert len({row["asset_id"] for row in first["items"] + rest["items"]}) == first["total"]

@@ -385,6 +385,11 @@ async def create_request(
             message="你已拥有该资产的原文访问权，无需申请",
         )
 
+    if asset.asset_status != AssetStatus.active.value:
+        raise _denied(
+            409, "knowledge_asset_not_active", "资料当前不可申请原文，请待资料恢复活跃后再试"
+        )
+
     existing = (
         (
             await session.execute(
@@ -550,14 +555,26 @@ async def list_requests(
         if status:
             stmt = stmt.where(OriginalAccessRequest.status == status)
         rows = list(
-            (await session.execute(stmt.order_by(OriginalAccessRequest.created_at.desc())))
+            (
+                await session.execute(
+                    stmt.order_by(
+                        OriginalAccessRequest.created_at.desc(), OriginalAccessRequest.id.desc()
+                    )
+                )
+            )
             .scalars()
             .all()
         )
     else:  # inbox：只看 pending
         stmt = stmt.where(OriginalAccessRequest.status == AccessRequestStatus.pending.value)
         rows = list(
-            (await session.execute(stmt.order_by(OriginalAccessRequest.created_at.desc())))
+            (
+                await session.execute(
+                    stmt.order_by(
+                        OriginalAccessRequest.created_at.desc(), OriginalAccessRequest.id.desc()
+                    )
+                )
+            )
             .scalars()
             .all()
         )

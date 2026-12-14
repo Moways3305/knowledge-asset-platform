@@ -152,7 +152,8 @@ def _build_access_info(
     source = d.effective_access_source.value if d.allowed else "none"
     # 可申请：无原文权且为「需申请」软拒绝，且当前没有 pending 申请。
     can_request = (
-        (not o.allowed)
+        asset.asset_status == AssetStatus.active.value
+        and not o.allowed
         and o.denied_reason == DeniedReason.original_requires_request
         and not pending_request
     )

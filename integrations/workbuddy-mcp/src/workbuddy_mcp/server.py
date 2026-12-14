@@ -171,10 +171,15 @@ def _knowledge_detail_tool(asset_id, *, bearer=None):
         return {"error": str(exc)}
 
 
-def _knowledge_content_tool(asset_id, offset=0, max_chars=4000, *, bearer=None):
+def _knowledge_content_tool(asset_id, offset=0, max_chars=4000, version_id=None, *, bearer=None):
     try:
         return get_knowledge_content(
-            _client, asset_id, offset=offset, max_chars=max_chars, bearer=bearer
+            _client,
+            asset_id,
+            offset=offset,
+            max_chars=max_chars,
+            version_id=version_id,
+            bearer=bearer,
         )
     except KapError as exc:
         return {"error": str(exc)}
@@ -187,10 +192,12 @@ def _tags_tool(scope=None, *, bearer=None):
         return {"error": str(exc)}
 
 
-def _project_knowledge_tool(project_id, limit=None, phase=None, tags=None, *, bearer=None):
+def _project_knowledge_tool(
+    project_id, limit=None, phase=None, tags=None, offset=0, *, bearer=None
+):
     try:
         return list_project_knowledge(
-            _client, project_id, limit=limit, phase=phase, tags=tags, bearer=bearer
+            _client, project_id, offset=offset, limit=limit, phase=phase, tags=tags, bearer=bearer
         )
     except KapError as exc:
         return {"error": str(exc)}
@@ -203,16 +210,18 @@ def _project_brief_tool(project_id, *, bearer=None):
         return {"error": str(exc)}
 
 
-def _pending_reviews_tool(limit=None, *, bearer=None):
+def _pending_reviews_tool(limit=None, offset=0, *, bearer=None):
     try:
-        return list_pending_reviews(_client, limit=limit, bearer=bearer)
+        return list_pending_reviews(_client, offset=offset, limit=limit, bearer=bearer)
     except KapError as exc:
         return {"error": str(exc)}
 
 
-def _original_access_tool(box="mine", limit=None, *, bearer=None):
+def _original_access_tool(box="mine", limit=None, offset=0, *, bearer=None):
     try:
-        return list_original_access_requests(_client, box=box, limit=limit, bearer=bearer)
+        return list_original_access_requests(
+            _client, box=box, offset=offset, limit=limit, bearer=bearer
+        )
     except KapError as exc:
         return {"error": str(exc)}
 
@@ -343,10 +352,13 @@ def kap_get_knowledge_content(
     asset_id: str,
     offset: int = 0,
     max_chars: int = 4000,
+    version_id: str | None = None,
     ctx: Context | None = None,
 ) -> object:
-    """读取当前版本的正文。每页重新校验原文权；has_more 为真时用 next_offset 读取下一页。"""
-    return _knowledge_content_tool(asset_id, offset, max_chars, bearer=_read_bearer(ctx))
+    """读取当前版本的正文。每页重新校验原文权；续读必须将上页 version_id 和 next_offset 作为 version_id 和 offset 传回，换版请从第一页重读。"""
+    return _knowledge_content_tool(
+        asset_id, offset, max_chars, version_id, bearer=_read_bearer(ctx)
+    )
 
 
 @mcp.tool()
@@ -361,10 +373,13 @@ def kap_list_project_knowledge(
     limit: int | None = None,
     phase: str | None = None,
     tags: list[str] | None = None,
+    offset: int = 0,
     ctx: Context | None = None,
 ) -> object:
-    """列出项目内可发现资料；非成员摘要项目仅返回权限裁剪后的安全摘要卡片。"""
-    return _project_knowledge_tool(project_id, limit, phase, tags, bearer=_read_bearer(ctx))
+    """列出项目内可发现资料；非成员摘要项目仅返回权限裁剪后的安全摘要卡片。用 next_offset 作为 offset 翻页。"""
+    return _project_knowledge_tool(
+        project_id, limit, phase, tags, offset=offset, bearer=_read_bearer(ctx)
+    )
 
 
 @mcp.tool()
@@ -374,17 +389,19 @@ def kap_get_project_brief(project_id: str, ctx: Context | None = None) -> object
 
 
 @mcp.tool()
-def kap_list_pending_reviews(limit: int | None = None, ctx: Context | None = None) -> object:
-    """列出我可处理 / 可见的待审核事项（只读，不含证据文件 / 原文 / 内部引用）。"""
-    return _pending_reviews_tool(limit, bearer=_read_bearer(ctx))
+def kap_list_pending_reviews(
+    limit: int | None = None, offset: int = 0, ctx: Context | None = None
+) -> object:
+    """列出我可处理 / 可见的待审核事项（只读，不含证据文件 / 原文 / 内部引用）。用 next_offset 作为 offset 翻页。"""
+    return _pending_reviews_tool(limit, offset=offset, bearer=_read_bearer(ctx))
 
 
 @mcp.tool()
 def kap_list_original_access_requests(
-    box: str = "mine", limit: int | None = None, ctx: Context | None = None
+    box: str = "mine", limit: int | None = None, offset: int = 0, ctx: Context | None = None
 ) -> object:
-    """列出原文访问申请（box=mine 我的申请 / box=inbox 待我审批；只读，不含 grant / 预览 URL）。"""
-    return _original_access_tool(box, limit, bearer=_read_bearer(ctx))
+    """列出原文访问申请（box=mine 我的申请 / box=inbox 待我审批；只读，不含 grant / 预览 URL）。用 next_offset 作为 offset 翻页。"""
+    return _original_access_tool(box, limit, offset=offset, bearer=_read_bearer(ctx))
 
 
 def main() -> None:

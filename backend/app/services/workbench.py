@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import logging
 from collections.abc import Awaitable, Callable
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import TypeVar
 
 from fastapi import HTTPException
@@ -195,6 +195,7 @@ async def build_task_center(
     session: AsyncSession,
     caller: CallerContext,
     *,
+    offset: int = 0,
     storage: LocalFileStorage | None = None,
     shared: dict | None = None,
 ) -> WorkbenchTaskCenterSection:
@@ -208,6 +209,16 @@ async def build_task_center(
     running_jobs: list[WorkbenchTaskItem] = []
     attention_items: list[WorkbenchTaskItem] = []
     recent_completed: list[WorkbenchTaskItem] = []
+    beijing = timezone(timedelta(hours=8))
+    start = (
+        datetime.now(beijing)
+        .replace(hour=0, minute=0, second=0, microsecond=0)
+        .astimezone(timezone.utc)
+    )
+    end = start + timedelta(days=1)
+
+    def today(value: datetime) -> bool:
+        return start <= (value if value.tzinfo else value.replace(tzinfo=timezone.utc)) < end
 
     if caller.is_business_user:
         reviews = await review_service.list_reviews(session, caller)
@@ -266,10 +277,7 @@ async def build_task_center(
                 )
             if review_item.status in _REVIEW_TERMINAL_STATUSES and review_item.reviewed_at:
                 reviewed = review_item.reviewed_at
-                reviewed_date = (
-                    reviewed if reviewed.tzinfo else reviewed.replace(tzinfo=timezone.utc)
-                ).date()
-                if reviewed_date == datetime.now(timezone.utc).date() and (
+                if today(reviewed) and (
                     review_item.submitted_by == caller.user_id
                     or review_item.reviewer_user_id == caller.user_id
                 ):
@@ -428,10 +436,7 @@ async def build_task_center(
                 )
             elif access_item.reviewed_at:
                 reviewed = access_item.reviewed_at
-                reviewed_date = (
-                    reviewed if reviewed.tzinfo else reviewed.replace(tzinfo=timezone.utc)
-                ).date()
-                if reviewed_date == datetime.now(timezone.utc).date():
+                if today(reviewed):
                     recent_completed.append(
                         WorkbenchTaskItem(
                             task_ref=_task_ref("original_access", access_item.request_id),
@@ -460,8 +465,8 @@ async def build_task_center(
                         IngestTask.created_by == caller.user_id,
                         IngestTask.status.in_({"completed", "duplicate_skipped"}),
                     )
-                    .order_by(IngestTask.updated_at.desc())
-                    .limit(10)
+                    .where(IngestTask.updated_at >= start, IngestTask.updated_at < end)
+                    .order_by(IngestTask.updated_at.desc(), IngestTask.id.desc())
                 )
             )
             .scalars()
@@ -469,10 +474,7 @@ async def build_task_center(
         )
         for completed_ingest_item in completed_ingest:
             updated = completed_ingest_item.updated_at or completed_ingest_item.created_at
-            updated_date = (
-                updated if updated.tzinfo else updated.replace(tzinfo=timezone.utc)
-            ).date()
-            if updated_date == datetime.now(timezone.utc).date():
+            if today(updated):
                 recent_completed.append(
                     WorkbenchTaskItem(
                         task_ref=_task_ref("ingest", completed_ingest_item.id),
@@ -563,7 +565,7 @@ async def build_task_center(
                     if job.finished_at.tzinfo
                     else job.finished_at.replace(tzinfo=timezone.utc)
                 )
-                if finished.date() == datetime.now(timezone.utc).date():
+                if today(finished):
                     recent_completed.append(task)
 
     if is_ops_viewer:
@@ -642,10 +644,16 @@ async def build_task_center(
         status=WorkbenchSectionStatus.available if has_items else WorkbenchSectionStatus.empty,
         summary=summary,
         priority_items=priority_items,
-        my_tasks=my_tasks[:20],
-        running_jobs=running_jobs[:20],
-        attention_items=attention_items[:20],
-        recent_completed=recent_completed[:20],
+        group_totals={
+            "my_tasks": len(my_tasks),
+            "running_jobs": len(running_jobs),
+            "attention_items": len(attention_items),
+            "recent_completed": len(recent_completed),
+        },
+        my_tasks=my_tasks[offset : offset + 20],
+        running_jobs=running_jobs[offset : offset + 20],
+        attention_items=attention_items[offset : offset + 20],
+        recent_completed=recent_completed[offset : offset + 20],
     )
 
 

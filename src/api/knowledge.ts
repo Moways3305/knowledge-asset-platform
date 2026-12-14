@@ -1,3 +1,4 @@
+import { formatBeijingDate } from "../utils/time";
 // 知识资产领域：列表 / 详情 / 语义检索 / 受控预览 / 删除 / 重试索引 / 运营洞察 /
 // 生命周期归档 / 原文访问申请与授权。所有响应均为后端经权限网关
 // 裁剪、脱敏后的安全字段，前端不构造、不展示任何内部标识（WeKnora id / storage 引用等）。
@@ -77,7 +78,7 @@ export function mapCard(d: KnowledgeListItemDTO): KnowledgeCardVM {
     lifecyclePhase: d.lifecycle_phase ?? "",
     confidence: d.confidence,
     lastCalledAt: d.last_called_at ?? "",
-    updatedAt: (d.updated_at ?? "").slice(0, 10),
+    updatedAt: d.updated_at ? formatBeijingDate(d.updated_at) : "",
     access: mapAccess(d.access_info),
     indexStatus: d.index_status ?? null,
     parseStatus: d.weknora_parse_status ?? null,
@@ -131,6 +132,13 @@ export async function updateKnowledgeMetadata(id: string, body: Record<string, u
   );
 }
 
+// The API accepts inclusive timestamps with microsecond precision.
+function beijingBoundary(value: string, end = false) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(value)
+    ? value + (end ? "T23:59:59.999999+08:00" : "T00:00:00+08:00")
+    : value;
+}
+
 export async function fetchKnowledgePage(
   params: KnowledgeQueryParams = {},
 ): Promise<KnowledgePageVM> {
@@ -143,10 +151,10 @@ export async function fetchKnowledgePage(
   if (params.zone) qs.set("zone", params.zone);
   if (params.assetStatus) qs.set("asset_status", params.assetStatus);
   if (params.confidentialityLevel) qs.set("confidentiality_level", params.confidentialityLevel);
-  if (params.createdFrom) qs.set("created_from", params.createdFrom);
-  if (params.createdTo) qs.set("created_to", params.createdTo);
-  if (params.updatedFrom) qs.set("updated_from", params.updatedFrom);
-  if (params.updatedTo) qs.set("updated_to", params.updatedTo);
+  if (params.createdFrom) qs.set("created_from", beijingBoundary(params.createdFrom));
+  if (params.createdTo) qs.set("created_to", beijingBoundary(params.createdTo, true));
+  if (params.updatedFrom) qs.set("updated_from", beijingBoundary(params.updatedFrom));
+  if (params.updatedTo) qs.set("updated_to", beijingBoundary(params.updatedTo, true));
   if (params.sortBy) qs.set("sort_by", params.sortBy);
   if (params.sortDirection) qs.set("sort_direction", params.sortDirection);
   if (params.includeArchived) qs.set("include_archived", "true");

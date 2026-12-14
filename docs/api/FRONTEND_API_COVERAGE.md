@@ -2,7 +2,7 @@
 
 由 `npm run api:frontend:generate` 生成，契约来源 `docs/api/openapi.json`，人工复核来源 `frontend-api-review.json`。
 
-共 278 个 HTTP 操作；静态调用已接入 225，已有替代流程 14，系统集成 33，传输基础设施 1，动态资源 2，兼容接口 3。
+共 279 个 HTTP 操作；静态调用已接入 226，已有替代流程 14，系统集成 33，传输基础设施 1，动态资源 2，兼容接口 3。
 
 静态调用仅表示找到了封装及直接导入/转导出，不代表每个接口都有独立按钮，也不证明真实环境全流程通过。动态资源单列；请求/响应 DTO 仍由领域适配器和测试校验。
 
@@ -291,6 +291,7 @@
 | `POST /api/v1/reviews/{review_id}/withdraw` | 静态调用已接入 | `src/api/review.ts#withdrawReviewConfirmation` → `src/pages/controllers/Review/useReview.tsx` | 已找到请求封装及直接引用；实际按钮、权限和响应行为由页面测试验证。 |
 | `GET /api/v1/weknora/model-options` | 静态调用已接入 | `src/api/weknoraModels.ts#fetchModelOptions` → `src/hooks/useModelSelection.ts` | 已找到请求封装及直接引用；实际按钮、权限和响应行为由页面测试验证。 |
 | `GET /api/v1/workbench/overview` | 静态调用已接入 | `src/api/workbench.ts#fetchWorkbenchOverview` → `src/workbench/WorkbenchContext.tsx` | 已找到请求封装及直接引用；实际按钮、权限和响应行为由页面测试验证。 |
+| `GET /api/v1/workbench/tasks` | 静态调用已接入 | `src/api/workbench.ts#fetchTaskPage` → `src/components/TaskCenterDrawer.tsx` | 已找到请求封装及直接引用；实际按钮、权限和响应行为由页面测试验证。 |
 | `GET /health` | 系统集成 | 见说明 | 健康与发布检查供运维和部署使用，不属于业务按钮。 |
 | `GET /health/config` | 系统集成 | 见说明 | 健康与发布检查供运维和部署使用，不属于业务按钮。 |
 | `GET /health/ready` | 系统集成 | 见说明 | 健康与发布检查供运维和部署使用，不属于业务按钮。 |

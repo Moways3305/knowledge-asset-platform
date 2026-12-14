@@ -115,6 +115,7 @@ SUMMARY_FIELDS = (
 CONTENT_FIELDS = (
     "asset_id",
     "content",
+    "version_id",
     "content_available",
     "content_status",
     "message",
@@ -369,11 +370,16 @@ def get_knowledge_content(
     *,
     offset: int = 0,
     max_chars: int = 4000,
+    version_id: str | None = None,
     bearer: str | None = None,
 ) -> dict:
     data = client.get(
         _CONTENT_PATH.format(asset_id=asset_id),
-        params={"offset": offset, "max_chars": max_chars},
+        params={
+            "offset": offset,
+            "max_chars": max_chars,
+            **({"version_id": version_id} if version_id else {}),
+        },
         bearer=bearer,
     )
     return _pick(data, CONTENT_FIELDS)
@@ -392,12 +398,14 @@ def list_project_knowledge(
     client: KapClient,
     project_id: str,
     *,
+    offset: int = 0,
     limit: int | None = None,
     phase: str | None = None,
     tags: list[str] | None = None,
     bearer: str | None = None,
-) -> list[dict]:
+) -> dict:
     params: dict = {}
+    params["offset"] = offset
     if limit is not None:
         params["limit"] = limit
     if phase:
@@ -409,7 +417,10 @@ def list_project_knowledge(
         params=params,
         bearer=bearer,
     )
-    return [_pick(c, KNOWLEDGE_CARD_FIELDS) for c in data.get("items", [])]
+    return {
+        **_pick(data, ("total", "offset", "limit", "has_more", "next_offset")),
+        "items": [_pick(item, KNOWLEDGE_CARD_FIELDS) for item in data.get("items", [])],
+    }
 
 
 def get_project_brief(client: KapClient, project_id: str, *, bearer: str | None = None) -> dict:
@@ -418,24 +429,33 @@ def get_project_brief(client: KapClient, project_id: str, *, bearer: str | None 
 
 
 def list_pending_reviews(
-    client: KapClient, *, limit: int | None = None, bearer: str | None = None
-) -> list[dict]:
+    client: KapClient, *, offset: int = 0, limit: int | None = None, bearer: str | None = None
+) -> dict:
     params: dict = {}
+    params["offset"] = offset
     if limit is not None:
         params["limit"] = limit
     data = client.get(_REVIEWS_PATH, params=params, bearer=bearer)
-    return [_pick(i, REVIEW_FIELDS) for i in data.get("items", [])]
+    return {
+        **_pick(data, ("total", "offset", "limit", "has_more", "next_offset")),
+        "items": [_pick(item, REVIEW_FIELDS) for item in data.get("items", [])],
+    }
 
 
 def list_original_access_requests(
     client: KapClient,
     *,
     box: str = "mine",
+    offset: int = 0,
     limit: int | None = None,
     bearer: str | None = None,
-) -> list[dict]:
+) -> dict:
     params: dict = {"box": box}
+    params["offset"] = offset
     if limit is not None:
         params["limit"] = limit
     data = client.get(_ORIGINAL_ACCESS_PATH, params=params, bearer=bearer)
-    return [_pick(i, ORIGINAL_ACCESS_FIELDS) for i in data.get("items", [])]
+    return {
+        **_pick(data, ("total", "offset", "limit", "has_more", "next_offset")),
+        "items": [_pick(item, ORIGINAL_ACCESS_FIELDS) for item in data.get("items", [])],
+    }

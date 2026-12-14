@@ -488,6 +488,7 @@ export default function HomeDashboardPage() {
         initialGroup={drawerGroup}
         initialTaskRef={drawerTaskRef}
         groups={groups}
+        totals={center?.group_totals}
         onClose={closeDrawer}
       />
     </ProductPage>

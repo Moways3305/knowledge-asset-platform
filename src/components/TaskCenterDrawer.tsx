@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { fetchTaskPage } from "../api/workbench";
+import { useEffect, useMemo, useState, useRef } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight, Clock3 } from "lucide-react";
 import { useAuth } from "../auth/AuthContext";
@@ -40,18 +41,55 @@ export default function TaskCenterDrawer({
   initialGroup = "my_tasks",
   initialTaskRef = null,
   groups,
+  totals,
   onClose,
 }: {
   open: boolean;
   initialGroup?: TaskCenterGroup;
   initialTaskRef?: string | null;
+  totals?: Record<string, number>;
   groups: Record<TaskCenterGroup, WorkbenchTaskItemDTO[]>;
   onClose: () => void;
 }) {
   const { capabilities } = useAuth();
   const [group, setGroup] = useState<TaskCenterGroup>(initialGroup);
   const [selectedRef, setSelectedRef] = useState<string | null>(null);
-  const items = groups[group];
+  const [extra, setExtra] = useState<WorkbenchTaskItemDTO[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [pageTotal, setPageTotal] = useState<number>();
+  const request = useRef<AbortController | null>(null);
+  const first = groups[group];
+  const items = useMemo(
+    () => Array.from(new Map([...first, ...extra].map((item) => [item.task_ref, item])).values()),
+    [first, extra],
+  );
+  const offset = first.length + extra.length;
+  const total = pageTotal ?? totals?.[group] ?? first.length;
+  useEffect(() => {
+    setExtra([]);
+    setPageTotal(undefined);
+    setLoadError(false);
+    setBusy(false);
+    return () => request.current?.abort();
+  }, [group, open, first]);
+  async function more() {
+    if (busy) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setBusy(true);
+    setLoadError(false);
+    try {
+      const next = await fetchTaskPage(offset, controller.signal);
+      if (controller.signal.aborted) return;
+      setExtra((old) => [...old, ...next[group]]);
+      setPageTotal(next[group].length ? next.group_totals?.[group] : offset);
+    } catch {
+      if (!controller.signal.aborted) setLoadError(true);
+    } finally {
+      if (!controller.signal.aborted) setBusy(false);
+    }
+  }
   const selected = useMemo(
     () => items.find((item) => item.task_ref === selectedRef) ?? items[0] ?? null,
     [items, selectedRef],
@@ -103,7 +141,7 @@ export default function TaskCenterDrawer({
             }}
           >
             {GROUP_LABEL[key]}
-            <span>{groups[key].length}</span>
+            <span>{key === group ? total : (totals?.[key] ?? groups[key].length)}</span>
           </button>
         ))}
       </div>
@@ -128,6 +166,15 @@ export default function TaskCenterDrawer({
                 <em>{taskStatusLabel(item.status)}</em>
               </button>
             ))}
+            {offset < total && (
+              <button type="button" disabled={busy} onClick={() => void more()}>
+                {busy
+                  ? "加载中…"
+                  : loadError
+                    ? "加载失败，重试"
+                    : `加载更多（${items.length}/${total}）`}
+              </button>
+            )}
           </div>
           {selected && (
             <article className="tc90-detail" aria-label="当前任务详情">
@@ -166,7 +213,7 @@ export default function TaskCenterDrawer({
                   <dd>{formatBeijingTime(selected.updated_at)}</dd>
                 </div>
               </dl>
-              {waitLabel(selected.waiting_minutes) && (
+              {group !== "recent_completed" && waitLabel(selected.waiting_minutes) && (
                 <p className="tc90-wait">
                   <Clock3 size={15} />
                   {waitLabel(selected.waiting_minutes)}

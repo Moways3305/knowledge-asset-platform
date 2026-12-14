@@ -70,10 +70,15 @@ class WorkbenchKnowledgeListResponse(BaseModel):
     total: int
 
 
-class WorkbenchKnowledgePageResponse(WorkbenchKnowledgeListResponse):
+class PageInfo(BaseModel):
     offset: int
     limit: int
     has_more: bool
+    next_offset: int | None = None
+
+
+class WorkbenchKnowledgePageResponse(WorkbenchKnowledgeListResponse, PageInfo):
+    pass
 
 
 # ---------------- knowledge summary ----------------
@@ -104,6 +109,7 @@ class WorkbenchKnowledgeContent(BaseModel):
     """逐次通过 original 权限后返回的受控文本页；不含文件或底层存储引用。"""
 
     asset_id: uuid.UUID
+    version_id: uuid.UUID | None = None
     content: str
     content_available: bool
     content_status: Literal[
@@ -165,7 +171,7 @@ class WorkbenchReviewItem(BaseModel):
     due_hint: str | None = None
 
 
-class WorkbenchReviewsResponse(BaseModel):
+class WorkbenchReviewsResponse(PageInfo):
     items: list[WorkbenchReviewItem]
     total: int
 
@@ -187,6 +193,6 @@ class WorkbenchOriginalAccessItem(BaseModel):
     expires_at: datetime | None = None
 
 
-class WorkbenchOriginalAccessResponse(BaseModel):
+class WorkbenchOriginalAccessResponse(PageInfo):
     items: list[WorkbenchOriginalAccessItem]
     total: int

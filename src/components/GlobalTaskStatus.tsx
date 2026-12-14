@@ -28,7 +28,12 @@ export default function GlobalTaskStatus() {
         <ListTodo size={18} aria-hidden="true" />
         {count > 0 && <span>{count > 99 ? "99+" : count}</span>}
       </button>
-      <TaskCenterDrawer open={open} groups={groups} onClose={() => setOpen(false)} />
+      <TaskCenterDrawer
+        open={open}
+        groups={groups}
+        totals={center?.group_totals}
+        onClose={() => setOpen(false)}
+      />
     </>
   );
 }

@@ -120,6 +120,7 @@ export interface ApiRoutes {
     | `/api/v1/reviews/${string}`
     | `/api/v1/weknora/model-options`
     | `/api/v1/workbench/overview`
+    | `/api/v1/workbench/tasks`
     | `/health`
     | `/health/config`
     | `/health/ready`

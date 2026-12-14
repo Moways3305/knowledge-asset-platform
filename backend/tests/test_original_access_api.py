@@ -454,3 +454,19 @@ async def test_requester_context_unaffected(db_session):
     user = await load_user_with_roles(db_session, user_id=USER_CONSULTANT)
     ctx = build_caller_context(user)
     assert PROJECT_BETA not in ctx.active_project_ids  # 仍非 BETA active 成员
+
+
+async def test_needs_update_cannot_start_unapprovable_request(client, db_session):
+    from app.seed.dev_seed import KA_PROJECT_BETA_L3
+
+    asset = await db_session.get(KnowledgeAsset, KA_PROJECT_BETA_L3)
+    asset.asset_status = "needs_update"
+    await db_session.commit()
+    path = f"/api/v1/knowledge/{asset.id}"
+    details = (await client.get(path, headers=_hdr(USER_CONSULTANT))).json()
+    assert not details["access_info"]["can_request_original"]
+    result = await client.post(
+        path + "/original-access/request", headers=_hdr(USER_CONSULTANT), json={"reason": "待更新"}
+    )
+    assert result.status_code == 409
+    assert result.json()["detail"]["denied_reason"] == "knowledge_asset_not_active"
