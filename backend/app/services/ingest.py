@@ -1428,6 +1428,7 @@ async def list_admin_ingest(
     caller: CallerContext,
     *,
     trace_id: str = "admin-ingest",
+    failures_only: bool = False,
     failure_window: LogWindow | None = None,
     offset: int = 0,
     limit: int | None = None,
@@ -1451,7 +1452,18 @@ async def list_admin_ingest(
         else:
             stmt = stmt.where(or_(IngestTask.status != IngestStatus.failed.value, time_filter))
     total = None
-    if offset or limit is not None:
+    counts = None
+    if failures_only:
+        groups = await session.execute(
+            stmt.with_only_columns(IngestTask.status, func.count(IngestTask.id)).group_by(
+                IngestTask.status
+            )
+        )
+        counts = {status: count for status, count in groups}
+        total = counts.get(IngestStatus.failed.value, 0)
+        stmt = stmt.where(IngestTask.status == IngestStatus.failed.value)
+        limit = limit or 20
+    elif offset or limit is not None:
         total = (
             await session.execute(stmt.with_only_columns(func.count(IngestTask.id)))
         ).scalar_one()
@@ -1498,4 +1510,6 @@ async def list_admin_ingest(
                 updated_at=t.updated_at,
             )
         )
-    return AdminIngestListResponse(items=items, total=total if total is not None else len(items))
+    return AdminIngestListResponse(
+        items=items, total=total if total is not None else len(items), status_counts=counts
+    )

@@ -91,11 +91,11 @@ Workbench (PBC-37):
   requests, requests awaiting my approval, ingest tasks awaiting my confirmation.
 - `kap_list_recent_knowledge(scope?, project_id?, limit?)` → recent knowledge cards I can see.
 - `kap_get_knowledge_summary(asset_id)` → one asset's safe/redacted summary (discovery/summary layer).
-- `kap_list_project_knowledge(project_id, limit?, phase?, tags?)` → knowledge I can see in a project.
+- `kap_list_project_knowledge(project_id, limit?, phase?, tags?, offset?)` → knowledge I can see in a project.
 - `kap_get_project_brief(project_id)` → member metrics, or the minimal
   `{project_id, name, status, access_mode, access_label, message}` view for a summary-visible project.
-- `kap_list_pending_reviews(limit?)` → review items I can act on / see.
-- `kap_list_original_access_requests(box="mine"|"inbox", limit?)` → original-access requests.
+- `kap_list_pending_reviews(limit?, offset?)` → review items I can act on / see.
+- `kap_list_original_access_requests(box="mine"|"inbox", limit?, offset?)` → original-access requests.
 
 When a credential is limited to a library or project, task lists, review queues, original-access
 requests, and their counts include only items within that scope.
@@ -165,3 +165,12 @@ test candidates. `production` fails unless Windows Authenticode signing succeeds
 macOS packages receive Developer ID signatures, successful Apple notarization and stapled
 tickets. The final manifest contains only platform, architecture, filename, version, signing
 booleans and SHA-256 values.
+
+### Pagination contract
+
+Project knowledge, pending reviews and original requests return an object with
+`items`, `total`, `offset`, `limit`, `has_more` and `next_offset`. When upgrading a
+client that previously expected an array, read `items` and continue with
+`offset=next_offset` while `has_more` is true. For original text, also send the
+first page's `version_id` with every continuation. Discard earlier fragments and
+restart from offset zero on version conflict. Each page rechecks current access.

@@ -45,6 +45,11 @@ class OriginalAccessRequestOut(BaseModel):
     grant_expires_at: datetime | None = None
     grant_revoked_at: datetime | None = None
     can_reapply: bool = False
+    waiting_hint: str | None = None
+    timeout_at: datetime | None = None
+    can_approve: bool = False
+    can_remind: bool = False
+    can_withdraw: bool = False
 
 
 class AccessGrantOut(BaseModel):

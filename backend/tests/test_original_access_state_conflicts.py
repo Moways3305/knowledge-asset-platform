@@ -5,7 +5,7 @@ from datetime import timedelta
 import pytest
 from fastapi import HTTPException
 from sqlalchemy import select, update
-from test_permission_runtime import TIMEOUT, _set_numeric
+from test_permission_runtime import TIMEOUT, _make_pending, _set_numeric
 
 from app.db.utils import utc_now
 from app.models.audit import AuditEvent
@@ -140,20 +140,14 @@ async def test_auto_rechecks_timeout_eligibility_after_refresh(db_session):
 
 
 async def test_auto_batch_continues_after_rollback_expires_cached_requests(db_session, monkeypatch):
-    from app.seed.dev_seed import KA_COMPANY_L4
+    from app.seed.dev_seed import KA_PROJECT_BETA_L3, USER_PROJECT_MANAGER
 
-    first = await pending(db_session)
+    # Both users need a grant for this cross-project L2 document.
+    first = await _make_pending(db_session, KA_PROJECT_BETA_L3, USER_CONSULTANT, age_hours=2)
     first_id = first.id
-    asset = await db_session.get(KnowledgeAsset, KA_COMPANY_L4)
-    asset.confidentiality_level = "L2"
-    second = OriginalAccessRequest(
-        asset_id=KA_COMPANY_L4,
-        requester_user_id=USER_CONSULTANT,
-        status="pending",
-        created_at=utc_now() - timedelta(hours=1.5),
+    second = await _make_pending(
+        db_session, KA_PROJECT_BETA_L3, USER_PROJECT_MANAGER, age_hours=1.5
     )
-    db_session.add(second)
-    await db_session.commit()
     second_id = second.id
     await _set_numeric(db_session, TIMEOUT, value_number=1, enabled=True)
     ensure_grant = original_access._ensure_active_grant_for_request

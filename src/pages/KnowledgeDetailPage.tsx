@@ -291,6 +291,8 @@ export default function KnowledgeDetailPage() {
                   <FileText size={16} aria-hidden="true" />
                   {oaBusy ? "提交中…" : "申请原文访问"}
                 </button>
+              ) : asset.assetStatus === "needs_update" && asset.access.crossProjectSummary ? (
+                <span>资料待更新，恢复活跃后可申请原文</span>
               ) : null}
             </>
           }

@@ -272,7 +272,7 @@ describe("ProjectKnowledgePage reference workspace", () => {
         confidentialityLevel: "L3",
         sortBy: "title",
         sortDirection: "asc",
-        includeArchived: true,
+        includeArchived: false,
       }),
     );
     fireEvent.click(screen.getByText(/^筛选/, { selector: "summary" }));

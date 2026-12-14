@@ -18,6 +18,18 @@ describe("knowledge query API", () => {
     });
   });
 
+  it("sends full Beijing calendar days for project list and multi-page selection", async () => {
+    await fetchKnowledgePage({
+      scope: "project",
+      projectId: "alpha",
+      updatedFrom: "2026-12-13",
+      updatedTo: "2026-12-13",
+    });
+    const url = new URL(vi.mocked(apiGet).mock.calls[0][0], "https://local.test");
+    expect(url.searchParams.get("updated_from")).toBe("2026-12-13T00:00:00+08:00");
+    expect(url.searchParams.get("updated_to")).toBe("2026-12-13T23:59:59.999999+08:00");
+  });
+
   it("serializes the complete paged filter and sort contract", async () => {
     const result = await fetchKnowledgePage({
       page: 2,

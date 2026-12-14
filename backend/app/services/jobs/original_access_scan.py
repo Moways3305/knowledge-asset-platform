@@ -126,6 +126,7 @@ async def scan(
         "approved": 0,
         "skipped_confidential": 0,
         "skipped_invalid": 0,
+        "not_required": 0,
         "errors": 0,
         "deferred_locked": 0,
         "enabled": False,

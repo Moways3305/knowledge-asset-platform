@@ -416,6 +416,7 @@ class AdminIngestItem(BaseModel):
 
 
 class AdminIngestListResponse(BaseModel):
+    status_counts: dict[str, int] | None = None
     items: list[AdminIngestItem]
     total: int
 

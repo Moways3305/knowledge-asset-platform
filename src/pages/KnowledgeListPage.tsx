@@ -124,8 +124,7 @@ export default function KnowledgeListPage() {
     semanticQuery,
     setSemanticQuery,
     semanticBusy,
-    includeArchived,
-    setIncludeArchived,
+
     semanticError,
     semanticResult,
     detailState,
@@ -629,14 +628,6 @@ export default function KnowledgeListPage() {
                           {semanticBusy ? "检索中…" : "检索内容"}
                         </Button>
                       </div>
-                      <label className="kbl-archive-toggle">
-                        <input
-                          type="checkbox"
-                          checked={includeArchived}
-                          onChange={(event) => setIncludeArchived(event.target.checked)}
-                        />
-                        <span>包含归档</span>
-                      </label>
                     </form>
                     {showGlobalSearch && !semanticQuery && !semanticResult && historyKey && (
                       <RecentVisits key={historyKey} historyKey={historyKey} />
@@ -831,16 +822,6 @@ export default function KnowledgeListPage() {
                           </select>
                         </label>
 
-                        <label className="kbl-archive-toggle">
-                          <input
-                            type="checkbox"
-                            checked={includeArchived}
-                            onChange={(event) => {
-                              setIncludeArchived(event.target.checked);
-                            }}
-                          />
-                          <span>包含归档</span>
-                        </label>
                         <button
                           className="product-button is-ghost is-small"
                           type="button"
@@ -864,23 +845,23 @@ export default function KnowledgeListPage() {
 
               {directory && !contentSearch && (
                 <PageSection className="kbl-list-section">
-                  <div className="kbl-scope-summary" aria-label="当前生效范围与筛选">
-                    <strong>当前浏览范围</strong>
-                    <span>{scope ? scopeLabels[scope] : "全部可见范围"}</span>
-                    {validProjectId && (
-                      <span>
-                        {
-                          availableProjects.find((item) => item.projectId === validProjectId)
-                            ?.projectName
-                        }
-                      </span>
-                    )}
-                    {keyword && <span>关键词：{keyword}</span>}
-                    {assetStatus && <span>状态：{assetStatusLabel[assetStatus]}</span>}
-                    {confidentialityLevel && <span>保密：{confidentialityLevel}</span>}
-                    {includeArchived && <span>包含归档</span>}
-                    {!hasActiveFilters && <small>未添加额外筛选</small>}
-                  </div>
+                  {hasActiveFilters && (
+                    <div className="kbl-scope-summary" aria-label="当前生效范围与筛选">
+                      <strong>当前浏览范围</strong>
+                      <span>{scope ? scopeLabels[scope] : "全部可见范围"}</span>
+                      {validProjectId && (
+                        <span>
+                          {
+                            availableProjects.find((item) => item.projectId === validProjectId)
+                              ?.projectName
+                          }
+                        </span>
+                      )}
+                      {keyword && <span>关键词：{keyword}</span>}
+                      {assetStatus && <span>状态：{assetStatusLabel[assetStatus]}</span>}
+                      {confidentialityLevel && <span>保密：{confidentialityLevel}</span>}
+                    </div>
+                  )}
                   {error ? (
                     <LoadingError
                       error={error}

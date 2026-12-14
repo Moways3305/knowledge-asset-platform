@@ -420,14 +420,17 @@ def test_content_unavailable_status_is_not_mapped_to_permission_or_connector_err
 
 def test_project_knowledge_passes_tags_and_projects():
     def handler(request):
+        assert request.url.params["offset"] == "2"
         assert request.url.params.get_list("tags") == ["供应链", "流程优化"]
         return httpx.Response(
             200, json={"items": [{"asset_id": "a1", "title": "T", **_LEAK_EXTRA}]}
         )
 
     client = _client(handler)
-    out = list_project_knowledge(client, "p1", tags=["供应链", "流程优化"], bearer="kgw_user")
-    assert out[0]["asset_id"] == "a1"
+    out = list_project_knowledge(
+        client, "p1", offset=2, tags=["供应链", "流程优化"], bearer="kgw_user"
+    )
+    assert out["items"][0]["asset_id"] == "a1"
     _assert_no_leak(out)
 
 
@@ -513,8 +516,8 @@ def test_pending_reviews_projection():
 
     client = _client(handler)
     out = list_pending_reviews(client, bearer="kgw_user")
-    assert out[0]["review_id"] == "r1"
-    assert "review_comment" not in out[0]
+    assert out["items"][0]["review_id"] == "r1"
+    assert "review_comment" not in out["items"][0]
     _assert_no_leak(out)
 
 
@@ -580,6 +583,6 @@ def test_original_access_projection_and_box_param():
 
     client = _client(handler)
     out = list_original_access_requests(client, box="inbox", bearer="kgw_user")
-    assert out[0]["request_id"] == "req1"
-    assert "grant_token" not in out[0]
+    assert out["items"][0]["request_id"] == "req1"
+    assert "grant_token" not in out["items"][0]
     _assert_no_leak(out)

@@ -18,8 +18,10 @@ from app.models.permission_rule import PermissionRule
 from app.schemas.permission import AccessLayer
 from app.seed.dev_seed import (
     KA_COMPANY_L2,
+    KA_COMPANY_L4,
     KA_PROJECT_ALPHA,
     KA_PROJECT_ALPHA_L5,
+    KA_PROJECT_BETA_L3,
     USER_ADMIN_ONLY,
     USER_BOSS,
     USER_CONSULTANT,
@@ -127,6 +129,10 @@ async def test_admin_still_cannot_discover_business_knowledge(client, db_session
 # 超时自动审批
 # ---------------------------------------------------------------------------
 async def _make_pending(db_session, asset_id, requester, *, age_hours: float):
+    # Exercise grant creation with a cross-project L2 document that still needs a grant.
+    if asset_id == KA_PROJECT_BETA_L3:
+        asset = await _asset(db_session, asset_id)
+        asset.confidentiality_level = "L2"
     req = OriginalAccessRequest(
         asset_id=asset_id,
         requester_user_id=requester,
@@ -141,7 +147,7 @@ async def _make_pending(db_session, asset_id, requester, *, age_hours: float):
 
 async def test_auto_approve_l1_l2_timed_out(db_session):
     await _set_numeric(db_session, TIMEOUT, value_number=1, enabled=True)
-    req = await _make_pending(db_session, KA_COMPANY_L2, USER_CONSULTANT, age_hours=2)
+    req = await _make_pending(db_session, KA_PROJECT_BETA_L3, USER_CONSULTANT, age_hours=2)
     stats = await original_access.auto_approve_timed_out_original_access_requests(
         db_session, trace_id="t-auto"
     )
@@ -154,7 +160,7 @@ async def test_auto_approve_l1_l2_timed_out(db_session):
         (
             await db_session.execute(
                 select(AccessGrant).where(
-                    AccessGrant.asset_id == KA_COMPANY_L2,
+                    AccessGrant.asset_id == KA_PROJECT_BETA_L3,
                     AccessGrant.grantee_user_id == USER_CONSULTANT,
                 )
             )
@@ -167,7 +173,7 @@ async def test_auto_approve_l1_l2_timed_out(db_session):
 
 async def test_auto_approve_not_timed_out_skipped(db_session):
     await _set_numeric(db_session, TIMEOUT, value_number=24, enabled=True)
-    await _make_pending(db_session, KA_COMPANY_L2, USER_CONSULTANT, age_hours=1)
+    await _make_pending(db_session, KA_PROJECT_BETA_L3, USER_CONSULTANT, age_hours=1)
     stats = await original_access.auto_approve_timed_out_original_access_requests(
         db_session, trace_id="t"
     )
@@ -185,7 +191,7 @@ async def test_auto_approve_skips_confidential(db_session):
 
 async def test_auto_approve_disabled_rule_no_action(db_session):
     await _set_numeric(db_session, TIMEOUT, enabled=False)
-    await _make_pending(db_session, KA_COMPANY_L2, USER_CONSULTANT, age_hours=5)
+    await _make_pending(db_session, KA_PROJECT_BETA_L3, USER_CONSULTANT, age_hours=5)
     stats = await original_access.auto_approve_timed_out_original_access_requests(
         db_session, trace_id="t"
     )
@@ -195,7 +201,7 @@ async def test_auto_approve_disabled_rule_no_action(db_session):
 async def test_auto_approve_invalid_timeout_no_action(db_session):
     await _set_numeric(db_session, TIMEOUT, value_number=0, enabled=True)  # <=0 → 不启用
     assert await access_request_timeout_hours(db_session) is None
-    await _make_pending(db_session, KA_COMPANY_L2, USER_CONSULTANT, age_hours=5)
+    await _make_pending(db_session, KA_PROJECT_BETA_L3, USER_CONSULTANT, age_hours=5)
     stats = await original_access.auto_approve_timed_out_original_access_requests(
         db_session, trace_id="t"
     )
@@ -204,7 +210,7 @@ async def test_auto_approve_invalid_timeout_no_action(db_session):
 
 async def test_auto_approve_inactive_requester_skipped(db_session):
     await _set_numeric(db_session, TIMEOUT, value_number=1, enabled=True)
-    await _make_pending(db_session, KA_COMPANY_L2, USER_CONSULTANT, age_hours=5)
+    await _make_pending(db_session, KA_PROJECT_BETA_L3, USER_CONSULTANT, age_hours=5)
     # 申请人停用。
     u = (await db_session.execute(select(User).where(User.id == USER_CONSULTANT))).scalar_one()
     u.status = "inactive"
@@ -217,11 +223,11 @@ async def test_auto_approve_inactive_requester_skipped(db_session):
 
 async def test_auto_approve_no_duplicate_grant_finalizes_request(db_session):
     await _set_numeric(db_session, TIMEOUT, value_number=1, enabled=True)
-    req = await _make_pending(db_session, KA_COMPANY_L2, USER_CONSULTANT, age_hours=5)
+    req = await _make_pending(db_session, KA_PROJECT_BETA_L3, USER_CONSULTANT, age_hours=5)
     # 预置一个 live grant。
     db_session.add(
         AccessGrant(
-            asset_id=KA_COMPANY_L2,
+            asset_id=KA_PROJECT_BETA_L3,
             grantee_user_id=USER_CONSULTANT,
             grant_type="original_access",
             granted_by_user_id=USER_CONSULTANT,
@@ -240,7 +246,7 @@ async def test_auto_approve_no_duplicate_grant_finalizes_request(db_session):
         (
             await db_session.execute(
                 select(AccessGrant).where(
-                    AccessGrant.asset_id == KA_COMPANY_L2,
+                    AccessGrant.asset_id == KA_PROJECT_BETA_L3,
                     AccessGrant.grantee_user_id == USER_CONSULTANT,
                     AccessGrant.status == "active",
                 )
@@ -255,9 +261,9 @@ async def test_auto_approve_no_duplicate_grant_finalizes_request(db_session):
 async def test_auto_approve_renews_expired_active_grant(db_session):
     # 残留修复：已有 status=active 但已过期的 grant 不应阻塞新授权。
     await _set_numeric(db_session, TIMEOUT, value_number=1, enabled=True)
-    req = await _make_pending(db_session, KA_COMPANY_L2, USER_CONSULTANT, age_hours=5)
+    req = await _make_pending(db_session, KA_PROJECT_BETA_L3, USER_CONSULTANT, age_hours=5)
     old = AccessGrant(
-        asset_id=KA_COMPANY_L2,
+        asset_id=KA_PROJECT_BETA_L3,
         grantee_user_id=USER_CONSULTANT,
         grant_type="original_access",
         granted_by_user_id=USER_CONSULTANT,
@@ -282,7 +288,7 @@ async def test_auto_approve_renews_expired_active_grant(db_session):
         (
             await db_session.execute(
                 select(AccessGrant).where(
-                    AccessGrant.asset_id == KA_COMPANY_L2,
+                    AccessGrant.asset_id == KA_PROJECT_BETA_L3,
                     AccessGrant.grantee_user_id == USER_CONSULTANT,
                     AccessGrant.status == "active",
                 )
@@ -297,9 +303,9 @@ async def test_auto_approve_renews_expired_active_grant(db_session):
 
 
 async def test_manual_approve_renews_expired_active_grant(db_session):
-    req = await _make_pending(db_session, KA_COMPANY_L2, USER_CONSULTANT, age_hours=1)
+    req = await _make_pending(db_session, KA_PROJECT_BETA_L3, USER_CONSULTANT, age_hours=1)
     old = AccessGrant(
-        asset_id=KA_COMPANY_L2,
+        asset_id=KA_PROJECT_BETA_L3,
         grantee_user_id=USER_CONSULTANT,
         grant_type="original_access",
         granted_by_user_id=USER_CONSULTANT,
@@ -310,7 +316,7 @@ async def test_manual_approve_renews_expired_active_grant(db_session):
     await db_session.commit()
     old_id = old.id
 
-    boss = await _ctx(db_session, USER_BOSS)  # 治理角色可审批公司资产
+    boss = await _ctx(db_session, USER_BOSS)  # 治理角色可审批项目资产
     res = await original_access.approve_request(db_session, boss, req.id, "manual ok", "t-manual")
     assert res.status == "approved"
     old_after = (
@@ -321,7 +327,7 @@ async def test_manual_approve_renews_expired_active_grant(db_session):
         (
             await db_session.execute(
                 select(AccessGrant).where(
-                    AccessGrant.asset_id == KA_COMPANY_L2,
+                    AccessGrant.asset_id == KA_PROJECT_BETA_L3,
                     AccessGrant.grantee_user_id == USER_CONSULTANT,
                     AccessGrant.status == "active",
                 )
@@ -335,7 +341,7 @@ async def test_manual_approve_renews_expired_active_grant(db_session):
 
 async def test_auto_approve_audit_safe(db_session):
     await _set_numeric(db_session, TIMEOUT, value_number=1, enabled=True)
-    await _make_pending(db_session, KA_COMPANY_L2, USER_CONSULTANT, age_hours=5)
+    await _make_pending(db_session, KA_PROJECT_BETA_L3, USER_CONSULTANT, age_hours=5)
     await original_access.auto_approve_timed_out_original_access_requests(
         db_session, trace_id="t-audit"
     )
@@ -399,3 +405,27 @@ async def test_celery_task_wrapper_returns_safe_stats(db_session):
         "enabled",
     }
     assert stats["enabled"] is False
+
+
+async def test_direct_company_access_closes_obsolete_request_without_grant(db_session):
+    await _set_numeric(db_session, TIMEOUT, value_number=1, enabled=True)
+    req = await _make_pending(db_session, KA_COMPANY_L2, USER_CONSULTANT, age_hours=5)
+    restricted = await _make_pending(db_session, KA_COMPANY_L4, USER_CONSULTANT, age_hours=6)
+    owner = await _ctx(db_session, USER_CONSULTANT)
+    boss = await _ctx(db_session, USER_BOSS)
+    assert (await original_access.list_requests(db_session, owner, box="mine")).items[
+        0
+    ].status == "not_required"
+    assert not (
+        await original_access.list_requests(db_session, owner, box="mine", status="pending")
+    ).items
+    assert not (await original_access.list_requests(db_session, boss, box="inbox")).items
+    stats = await original_access.auto_approve_timed_out_original_access_requests(
+        db_session, trace_id="test-obsolete"
+    )
+    await db_session.refresh(req)
+    await db_session.refresh(restricted)
+    assert stats["not_required"] == 2 and req.status == restricted.status == "cancelled"
+    assert stats["approved"] == 0
+    assert not await original_access.has_active_grant(db_session, USER_CONSULTANT, KA_COMPANY_L4)
+    assert not await original_access.has_active_grant(db_session, USER_CONSULTANT, KA_COMPANY_L2)

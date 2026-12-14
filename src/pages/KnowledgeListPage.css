@@ -308,21 +308,6 @@
 .kbl-select-field select {
   padding: 0 24px 0 8px;
 }
-.kbl-archive-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 38px;
-  color: var(--color-text-secondary);
-  font-size: var(--text-sm, 12px);
-}
-.kbl-archive-toggle input {
-  flex: 0 0 auto;
-  width: 16px;
-  height: 16px;
-  margin: 0;
-  accent-color: var(--color-primary);
-}
 
 .kbl-list-section .product-section-body {
   position: relative;

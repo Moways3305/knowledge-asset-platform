@@ -39,6 +39,7 @@ class AgentWorkbenchTodoItem(BaseModel):
 class WorkbenchTodoCounts(BaseModel):
     reviews: int = 0
     ingest: int = 0
+    ingest_to_confirm: int = 0
     original_access_mine: int = 0
     original_access_inbox: int = 0
 
@@ -70,10 +71,15 @@ class WorkbenchKnowledgeListResponse(BaseModel):
     total: int
 
 
-class WorkbenchKnowledgePageResponse(WorkbenchKnowledgeListResponse):
+class PageInfo(BaseModel):
     offset: int
     limit: int
     has_more: bool
+    next_offset: int | None = None
+
+
+class WorkbenchKnowledgePageResponse(WorkbenchKnowledgeListResponse, PageInfo):
+    pass
 
 
 # ---------------- knowledge summary ----------------
@@ -104,6 +110,7 @@ class WorkbenchKnowledgeContent(BaseModel):
     """逐次通过 original 权限后返回的受控文本页；不含文件或底层存储引用。"""
 
     asset_id: uuid.UUID
+    version_id: uuid.UUID | None = None
     content: str
     content_available: bool
     content_status: Literal[
@@ -165,7 +172,7 @@ class WorkbenchReviewItem(BaseModel):
     due_hint: str | None = None
 
 
-class WorkbenchReviewsResponse(BaseModel):
+class WorkbenchReviewsResponse(PageInfo):
     items: list[WorkbenchReviewItem]
     total: int
 
@@ -184,9 +191,13 @@ class WorkbenchOriginalAccessItem(BaseModel):
     reason: str | None = None
     created_at: datetime | None = None
     reviewed_at: datetime | None = None
+    grant_status: str | None = None
+    can_view_original: bool | None = None
+    waiting_hint: str | None = None
+    timeout_at: datetime | None = None
     expires_at: datetime | None = None
 
 
-class WorkbenchOriginalAccessResponse(BaseModel):
+class WorkbenchOriginalAccessResponse(PageInfo):
     items: list[WorkbenchOriginalAccessItem]
     total: int

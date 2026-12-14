@@ -283,7 +283,11 @@ describe("AdminIngestPage operations reference", () => {
     renderPage();
     await openRuntimeDetails(user);
     expect(await screen.findByText("近 7 天没有失败入库项。")).toBeInTheDocument();
-    expect(fetchAdminIngest).toHaveBeenCalledWith({ failureWindow: "recent" });
+    expect(fetchAdminIngest).toHaveBeenCalledWith({
+      failureWindow: "recent",
+      failuresOnly: true,
+      limit: 10,
+    });
     await user.selectOptions(screen.getByLabelText("失败记录范围"), "archived");
     expect(await screen.findByText("第一页归档摘要")).toBeInTheDocument();
     expect(screen.getByLabelText("入库运行概览")).toHaveTextContent("共 0 项");
@@ -324,6 +328,32 @@ describe("AdminIngestPage operations reference", () => {
     expect(counts).toHaveLength(9);
     expect(Array.from(counts).reduce((sum, count) => sum + Number(count.textContent), 0)).toBe(9);
     expect(within(overview).getByText("已取消")).toHaveTextContent("1已取消");
+  });
+
+  it("uses aggregate counts and pages recent failures without loading all tasks", async () => {
+    const user = userEvent.setup();
+    const fixture = (await vi.mocked(fetchAdminIngest)()).items[0];
+    vi.mocked(fetchAdminIngest).mockImplementation(async (params = {}) => ({
+      items: [
+        {
+          ...fixture,
+          status: "failed",
+          error_message: params.offset ? "下一页失败记录" : "近期失败记录",
+        },
+      ],
+      total: 11,
+      status_counts: { failed: 11, completed: 240 },
+    }));
+    renderPage();
+    await openRuntimeDetails(user);
+    await screen.findByText("近期失败记录");
+    expect(screen.getByLabelText("入库运行概览")).toHaveTextContent("共 251 项");
+    await user.click(within(screen.getByLabelText("近期入库失败分页")).getByLabelText("下一页"));
+    expect(await screen.findByText("下一页失败记录")).toBeInTheDocument();
+    expect(fetchAdminIngest).toHaveBeenCalledWith(
+      { failureWindow: "recent", failuresOnly: true, offset: 10, limit: 10 },
+      expect.any(AbortSignal),
+    );
   });
 
   it("keeps processing-timeout recovery dry-run first and requires explicit confirmation", async () => {

@@ -52,6 +52,7 @@ export interface WorkbenchTaskItemDTO {
 }
 
 export interface WorkbenchTaskCenterSectionDTO {
+  group_totals?: Record<string, number>;
   status: WorkbenchSectionStatus;
   error_code: string | null;
   summary: {

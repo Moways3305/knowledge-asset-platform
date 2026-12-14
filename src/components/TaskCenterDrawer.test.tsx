@@ -1,3 +1,5 @@
+import { fetchTaskPage } from "../api/workbench";
+vi.mock("../api/workbench", () => ({ fetchTaskPage: vi.fn() }));
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
@@ -194,4 +196,32 @@ describe("TaskCenterDrawer", () => {
     expect(document.body).not.toHaveTextContent("internal_priority");
     expect(document.body).not.toHaveTextContent("internal_task_v9");
   });
+});
+
+it("loads the remainder of a group and keeps duplicate tasks out of the list", async () => {
+  const first = Array.from({ length: 20 }, (_, i) => ({
+    ...task,
+    task_ref: String(i),
+    object_name: `任务 ${i}`,
+  }));
+  const groups = { my_tasks: first, running_jobs: [], attention_items: [], recent_completed: [] };
+  vi.mocked(fetchTaskPage).mockResolvedValueOnce({
+    ...groups,
+    status: "available",
+    error_code: null,
+    priority_items: [],
+    summary: { needs_action: 21, running: 0, attention: 0, completed_today: 0 },
+    group_totals: { my_tasks: 21 },
+    my_tasks: [first[19], { ...task, task_ref: "20", object_name: "新增任务" }],
+  });
+  render(
+    <MemoryRouter>
+      <TaskCenterDrawer open groups={groups} totals={{ my_tasks: 21 }} onClose={vi.fn()} />
+    </MemoryRouter>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: /加载更多/ }));
+  expect(await screen.findByText("新增任务")).toBeInTheDocument();
+  expect(fetchTaskPage).toHaveBeenCalledWith(20, expect.any(AbortSignal));
+  expect(screen.getAllByText("任务 19")).toHaveLength(1);
+  expect(screen.queryByRole("button", { name: /加载更多/ })).toBeNull();
 });

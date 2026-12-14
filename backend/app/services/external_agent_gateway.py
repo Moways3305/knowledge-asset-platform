@@ -19,8 +19,10 @@ from __future__ import annotations
 
 import uuid
 
+from sqlalchemy import and_
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.knowledge import KnowledgeAsset
 from app.schemas.enums import AuditAction, AuditLogType
 from app.schemas.external_agent import ExternalRetrievalRecord
 from app.schemas.permission import AccessChannel, CallerContext
@@ -90,6 +92,41 @@ def _within_ceiling(asset, max_conf: str, max_ai: str) -> bool:
     if _AI_RANK.get(asset.ai_access_level, 99) > _AI_RANK.get(max_ai, 0):
         return False
     return True
+
+
+def asset_ceiling_filter(rule):
+    """SQL equivalent of asset_within_ceiling for permission-filtered counts and pages."""
+    scopes = [
+        scope for scope in ("personal", "company", "project") if tool_scope_allowed(rule, scope)
+    ]
+    filters = [KnowledgeAsset.scope.in_(scopes)]
+    if rule.allowed_project_id is not None:
+        filters.extend(
+            [
+                KnowledgeAsset.scope == "project",
+                KnowledgeAsset.project_id == rule.allowed_project_id,
+            ]
+        )
+    if not is_self_service_workbuddy_rule(rule):
+        filters.extend(
+            [
+                KnowledgeAsset.confidentiality_level.in_(
+                    [
+                        v
+                        for v in _CONF_RANK
+                        if _CONF_RANK[v] <= _CONF_RANK.get(rule.max_confidentiality_level, 0)
+                    ]
+                ),
+                KnowledgeAsset.ai_access_level.in_(
+                    [
+                        v
+                        for v in _AI_RANK
+                        if _AI_RANK[v] <= _AI_RANK.get(rule.max_ai_access_level, 0)
+                    ]
+                ),
+            ]
+        )
+    return and_(*filters)
 
 
 def asset_within_ceiling(rule, asset) -> bool:

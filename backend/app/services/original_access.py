@@ -50,7 +50,7 @@ from app.schemas.permission import AccessLayer, CallerContext
 from app.services import audit as audit_service
 from app.services import domain_events
 from app.services.permission import build_caller_context, decide, discovery_filter
-from app.services.permission_rules import load_access_policy
+from app.services.permission_rules import access_request_timeout_hours, load_access_policy
 from app.worker.enqueue import enqueue_outbox_delivery
 
 _logger = logging.getLogger(__name__)
@@ -305,6 +305,10 @@ async def _request_out(
         .scalars()
         .first()
     )
+    return _request_view(req, asset, names, grant)
+
+
+def _request_view(req, asset, names, grant) -> OriginalAccessRequestOut:
     grant_status = grant.status if grant else None
     if grant is not None and grant.status == AccessGrantStatus.active.value:
         expires_at = _as_aware(grant.expires_at)
@@ -383,6 +387,11 @@ async def create_request(
             status="already_granted",
             request=None,
             message="你已拥有该资产的原文访问权，无需申请",
+        )
+
+    if asset.asset_status != AssetStatus.active.value:
+        raise _denied(
+            409, "knowledge_asset_not_active", "资料当前不可申请原文，请待资料恢复活跃后再试"
         )
 
     existing = (
@@ -537,6 +546,79 @@ async def list_grants(
     return GrantsListResponse(items=items, total=total, offset=offset, limit=limit)
 
 
+async def _request_views(
+    session: AsyncSession,
+    caller: CallerContext,
+    rows: list[OriginalAccessRequest],
+    assets: dict[uuid.UUID, KnowledgeAsset],
+) -> list[OriginalAccessRequestOut]:
+    if not rows:
+        return []
+    # Resolve identities and grant history once for this page of authorized rows.
+    user_ids = {uid for r in rows for uid in (r.requester_user_id, r.reviewer_user_id) if uid}
+    names = await _name_map(session, user_ids)
+    grants: dict[uuid.UUID, AccessGrant] = {}
+    for grant in await session.scalars(
+        select(AccessGrant)
+        .where(AccessGrant.source_request_id.in_([r.id for r in rows]))
+        .order_by(AccessGrant.created_at.desc(), AccessGrant.id.desc())
+    ):
+        if grant.source_request_id is not None:
+            grants.setdefault(grant.source_request_id, grant)
+    pending = {r.requester_user_id for r in rows if r.status == "pending"}
+    contexts = {caller.user_id: caller}
+    if others := pending - {caller.user_id}:
+        for user in await session.scalars(
+            select(User)
+            .where(User.id.in_(others))
+            .options(selectinload(User.company_roles), selectinload(User.project_members))
+        ):
+            contexts[user.id] = build_caller_context(user)
+    hours = await access_request_timeout_hours(session) if pending else None
+    policy = await load_access_policy(session)
+    now = utc_now()
+    result = []
+    for r in rows:
+        asset = assets[r.asset_id]
+        item = _request_view(r, asset, names, grants.get(r.id))
+        result.append(item)
+        if r.status != "pending":
+            continue
+        ctx = contexts.get(r.requester_user_id)
+        mine = caller.user_id == r.requester_user_id
+        item.can_withdraw = mine
+        if ctx and decide(ctx, asset, AccessLayer.original, policy=policy).allowed:
+            item.status = "not_required"
+            item.waiting_hint = "当前已有原文权限，无需继续审批"
+            continue
+        if asset.asset_status != AssetStatus.active.value:
+            item.waiting_hint = "资料暂不可授权，可等待恢复活跃或撤回申请"
+            continue
+        if (
+            not ctx
+            or not ctx.is_active
+            or not ctx.is_business_user
+            or not decide(
+                ctx, asset, AccessLayer.original, policy=policy, has_original_grant=True
+            ).allowed
+        ):
+            item.waiting_hint = "申请条件已变化，暂不能授权"
+            continue
+        item.can_approve = not mine and _can_approve(caller, asset)
+        item.can_remind = mine
+        role = "项目经理、教练或治理人员" if asset.project_id else "公司治理人员"
+        item.waiting_hint = f"等待{role}审批"
+        created_at = _as_aware(r.created_at)
+        if hours and created_at and asset.confidentiality_level in _L1_L2_LEVELS:
+            timeout_at = created_at + timedelta(hours=hours)
+            item.timeout_at = timeout_at
+            if now >= timeout_at:
+                item.waiting_hint = f"已超过自动审批时限，仍待{role}处理，请核查扫描记录"
+        else:
+            item.waiting_hint = f"需{role}人工审批"
+    return result
+
+
 async def list_requests(
     session: AsyncSession, caller: CallerContext, *, box: str = "mine", status: str | None = None
 ) -> RequestsListResponse:
@@ -550,14 +632,26 @@ async def list_requests(
         if status:
             stmt = stmt.where(OriginalAccessRequest.status == status)
         rows = list(
-            (await session.execute(stmt.order_by(OriginalAccessRequest.created_at.desc())))
+            (
+                await session.execute(
+                    stmt.order_by(
+                        OriginalAccessRequest.created_at.desc(), OriginalAccessRequest.id.desc()
+                    )
+                )
+            )
             .scalars()
             .all()
         )
     else:  # inbox：只看 pending
         stmt = stmt.where(OriginalAccessRequest.status == AccessRequestStatus.pending.value)
         rows = list(
-            (await session.execute(stmt.order_by(OriginalAccessRequest.created_at.desc())))
+            (
+                await session.execute(
+                    stmt.order_by(
+                        OriginalAccessRequest.created_at.desc(), OriginalAccessRequest.id.desc()
+                    )
+                )
+            )
             .scalars()
             .all()
         )
@@ -594,10 +688,16 @@ async def list_requests(
         rows = [
             r
             for r in rows
-            if (assets.get(r.asset_id) is not None and _can_approve(caller, assets[r.asset_id]))
+            if (
+                r.requester_user_id != caller.user_id
+                and assets.get(r.asset_id) is not None
+                and _can_approve(caller, assets[r.asset_id])
+            )
         ]
 
-    items = [await _request_out(session, r, asset=assets.get(r.asset_id)) for r in rows]
+    items = await _request_views(session, caller, rows, assets)
+    if box == "inbox" or status == "pending":
+        items = [it for it in items if it.status == "pending"]
     return RequestsListResponse(items=items, total=len(items))
 
 
@@ -618,7 +718,7 @@ async def get_request(
     )
     if not requester_visible and not _can_approve(caller, asset):
         raise _denied(404, "original_access_request_not_found", "申请不存在或当前身份不可访问")
-    return await _request_out(session, request, asset=asset)
+    return (await _request_views(session, caller, [request], {asset.id: asset}))[0]
 
 
 # ---------------------------------------------------------------------------
@@ -693,6 +793,72 @@ async def _publish_original_access_decided(
     )
 
 
+async def manage_own_request(
+    session: AsyncSession,
+    caller: CallerContext,
+    request_id: uuid.UUID,
+    trace_id: str,
+    *,
+    remind: bool,
+) -> CreateRequestResponse:
+    req, asset = await _load_request(session, request_id)
+    if (
+        not caller.is_active
+        or not caller.is_business_user
+        or caller.user_id != req.requester_user_id
+        or not decide(
+            caller, asset, AccessLayer.discovery, policy=await load_access_policy(session)
+        ).allowed
+    ):
+        raise _denied(404, "original_access_request_not_found", "申请不存在或当前身份不可访问")
+    if req.status != AccessRequestStatus.pending.value:
+        raise _denied(409, "request_already_finalized", "申请已处理，请刷新列表")
+    if remind:
+        view = (await _request_views(session, caller, [req], {asset.id: asset}))[0]
+        if not view.can_remind:
+            raise _denied(409, "reminder_not_required", "当前申请不需要催办")
+        day = utc_now().astimezone(timezone(timedelta(hours=8))).date()
+        await domain_events.publish(
+            session,
+            domain_events.DomainEvent(
+                event_type=domain_events.ORIGINAL_ACCESS_REQUESTED,
+                aggregate_type="original_access_request",
+                aggregate_id=req.id,
+                payload=domain_events.safe_payload(
+                    request_id=req.id, project_id=req.project_id, status=req.status
+                ),
+                idempotency_key=f"original-access-reminder:{req.id}:{day}",
+            ),
+        )
+        action = AuditAction.access_original_reminded
+    else:
+        req.status = AccessRequestStatus.cancelled.value
+        req.reviewed_at = utc_now()
+        req.review_note = "申请人已撤回"
+        action = AuditAction.access_original_cancelled
+    await audit_service.record_event(
+        session,
+        caller=caller,
+        log_type=AuditLogType.operation,
+        action=action.value,
+        trace_id=trace_id,
+        target_type="original_access_request",
+        target_id=req.id,
+        project_id=asset.project_id,
+        before={"status": "pending"},
+        after={"status": req.status},
+        extra={"asset_id": str(asset.id)},
+    )
+    await session.commit()
+    if remind:
+        await enqueue_outbox_delivery(session)
+    return CreateRequestResponse(
+        status="reminded" if remind else "cancelled",
+        request=await _request_out(session, req, asset=asset),
+        message="已提交催办，同一申请每天只提醒一次" if remind else "已撤回原文访问申请",
+    )
+
+
 async def approve_request(
     session: AsyncSession,
     caller: CallerContext,
@@ -702,11 +868,27 @@ async def approve_request(
 ) -> CreateRequestResponse:
     req, asset = await _load_request(session, request_id)
     _require_approver(caller, asset)
+    if req.requester_user_id == caller.user_id:
+        raise _denied(403, "original_access_self_review", "请由其他有权限的审批人处理本人的申请")
     if req.status != AccessRequestStatus.pending.value:
         raise _denied(409, "request_already_finalized", "申请已处理，不能重复审批")
     if asset.asset_status != AssetStatus.active.value:
         raise _denied(409, "knowledge_asset_not_active", "资产已不可用，不能授予原文访问权限")
 
+    requester = await _load_requester_ctx(session, req.requester_user_id)
+    policy = await load_access_policy(session)
+    if (
+        not requester
+        or not requester.is_active
+        or not requester.is_business_user
+        or not decide(requester, asset, AccessLayer.discovery, policy=policy).allowed
+        or not decide(
+            requester, asset, AccessLayer.original, has_original_grant=True, policy=policy
+        ).allowed
+    ):
+        raise _denied(409, "requester_ineligible", "申请条件已变化，请刷新列表")
+    if decide(requester, asset, AccessLayer.original, policy=policy).allowed:
+        raise _denied(409, "original_access_not_required", "申请人已有原文权限，无需再次授权")
     now = utc_now()
     req.status = AccessRequestStatus.approved.value
     req.reviewer_user_id = caller.user_id
@@ -773,6 +955,8 @@ async def reject_request(
 ) -> CreateRequestResponse:
     req, asset = await _load_request(session, request_id)
     _require_approver(caller, asset)
+    if req.requester_user_id == caller.user_id:
+        raise _denied(403, "original_access_self_review", "请由其他有权限的审批人处理本人的申请")
     if req.status != AccessRequestStatus.pending.value:
         raise _denied(409, "request_already_finalized", "申请已处理，不能重复审批")
 
@@ -943,8 +1127,12 @@ async def _auto_approve_one(
     ).scalar_one_or_none()
     if asset is None or asset.asset_status != AssetStatus.active.value:
         return "skipped_invalid"
-    # 机密资产除外：仅 L1/L2 自动审批，L3/L4/L5 一律跳过。
-    if asset.confidentiality_level not in _L1_L2_LEVELS:
+    # A historical company request may already have become unnecessary, including L3/L4.
+    # Only L1/L2 ever enter the grant-creation branch below.
+    confidential = asset.confidentiality_level not in _L1_L2_LEVELS
+    if confidential and (
+        asset.scope != "company" or asset.confidentiality_level not in {"L3", "L4"}
+    ):
         return "skipped_confidential"
     ctx = await _load_requester_ctx(session, req.requester_user_id, nonblocking=nonblocking)
     if ctx is None or not ctx.is_active or not ctx.is_business_user:
@@ -952,6 +1140,25 @@ async def _auto_approve_one(
     # 资产仍可被申请人发现（移出项目 / 不再可见则不放行）。
     if not decide(ctx, asset, AccessLayer.discovery, policy=policy).allowed:
         return "skipped_invalid"
+    if decide(ctx, asset, AccessLayer.original, policy=policy).allowed:
+        req.status = AccessRequestStatus.cancelled.value
+        req.review_note = "申请人已可直接读取原文，无需另行授权"
+        req.reviewed_at = now
+        await audit_service.record_system_event(
+            session,
+            log_type=AuditLogType.operation,
+            action=AuditAction.access_original_cancelled.value,
+            trace_id=trace_id,
+            target_type="original_access_request",
+            target_id=req.id,
+            after={"status": req.status},
+            extra={"auto": True, "reason": "already_accessible"},
+        )
+        if commit:
+            await session.commit()
+        return "not_required"
+    if confidential:
+        return "skipped_confidential"
     # 仅当「授予 grant 后能正常拿到 original」才自动审批——天然排除 L5 / 他人 personal /
     # inactive 资产等硬边界（这些 grant 也放大不了）。
     if not decide(ctx, asset, AccessLayer.original, has_original_grant=True, policy=policy).allowed:

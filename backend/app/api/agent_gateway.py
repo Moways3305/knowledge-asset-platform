@@ -310,6 +310,7 @@ async def get_knowledge_content(
     asset_id: uuid.UUID,
     request: Request,
     offset: int = Query(default=0, ge=0),
+    version_id: uuid.UUID | None = Query(default=None),
     max_chars: int = Query(default=4000, ge=1, le=8000),
     bound: tuple[AgentWhitelistRule, CallerContext] = Depends(require_bound_caller),
     session: AsyncSession = Depends(get_db),
@@ -323,6 +324,7 @@ async def get_knowledge_content(
         asset_id,
         storage=storage,
         offset=offset,
+        version_id=version_id,
         max_chars=max_chars,
         trace_id=get_trace_id(request),
     )
@@ -341,18 +343,19 @@ async def get_knowledge_summary(
     )
 
 
-@router.get("/projects/{project_id}/knowledge", response_model=WorkbenchKnowledgeListResponse)
+@router.get("/projects/{project_id}/knowledge", response_model=WorkbenchKnowledgePageResponse)
 async def list_project_knowledge(
     project_id: uuid.UUID,
+    offset: int = Query(default=0, ge=0),
     limit: int | None = Query(default=None, ge=1, le=30),
     phase: str | None = Query(default=None),
     tags: list[str] | None = Query(default=None),
     bound: tuple[AgentWhitelistRule, CallerContext] = Depends(require_bound_caller),
     session: AsyncSession = Depends(get_db),
-) -> WorkbenchKnowledgeListResponse:
+) -> WorkbenchKnowledgePageResponse:
     rule, caller = bound
     return await agent_workbench.list_project_knowledge(
-        session, caller, rule, project_id, limit=limit, phase=phase, tags=tags
+        session, caller, rule, project_id, limit=limit, offset=offset, phase=phase, tags=tags
     )
 
 
@@ -372,22 +375,26 @@ async def get_project_brief(
 
 @router.get("/reviews/pending", response_model=WorkbenchReviewsResponse)
 async def list_pending_reviews(
+    offset: int = Query(default=0, ge=0),
     limit: int | None = Query(default=None, ge=1, le=20),
     bound: tuple[AgentWhitelistRule, CallerContext] = Depends(require_bound_caller),
     session: AsyncSession = Depends(get_db),
 ) -> WorkbenchReviewsResponse:
     rule, caller = bound
-    return await agent_workbench.list_pending_reviews(session, caller, rule, limit=limit)
+    return await agent_workbench.list_pending_reviews(
+        session, caller, rule, limit=limit, offset=offset
+    )
 
 
 @router.get("/original-access/requests", response_model=WorkbenchOriginalAccessResponse)
 async def list_original_access_requests(
     box: str = Query(default="mine"),
+    offset: int = Query(default=0, ge=0),
     limit: int | None = Query(default=None, ge=1, le=20),
     bound: tuple[AgentWhitelistRule, CallerContext] = Depends(require_bound_caller),
     session: AsyncSession = Depends(get_db),
 ) -> WorkbenchOriginalAccessResponse:
     rule, caller = bound
     return await agent_workbench.list_original_access_requests(
-        session, caller, rule, box=box, limit=limit
+        session, caller, rule, box=box, limit=limit, offset=offset
     )

@@ -601,6 +601,20 @@
             "title": "Items",
             "type": "array"
           },
+          "status_counts": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Counts"
+          },
           "total": {
             "title": "Total",
             "type": "integer"
@@ -12416,9 +12430,24 @@
             ],
             "title": "Asset Title"
           },
+          "can_approve": {
+            "default": false,
+            "title": "Can Approve",
+            "type": "boolean"
+          },
           "can_reapply": {
             "default": false,
             "title": "Can Reapply",
+            "type": "boolean"
+          },
+          "can_remind": {
+            "default": false,
+            "title": "Can Remind",
+            "type": "boolean"
+          },
+          "can_withdraw": {
+            "default": false,
+            "title": "Can Withdraw",
             "type": "boolean"
           },
           "created_at": {
@@ -12569,6 +12598,29 @@
           "status": {
             "title": "Status",
             "type": "string"
+          },
+          "timeout_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timeout At"
+          },
+          "waiting_hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Waiting Hint"
           }
         },
         "required": [
@@ -20550,6 +20602,18 @@
           "returned_chars": {
             "title": "Returned Chars",
             "type": "integer"
+          },
+          "version_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version Id"
           }
         },
         "required": [
@@ -20602,6 +20666,17 @@
             "title": "Limit",
             "type": "integer"
           },
+          "next_offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Offset"
+          },
           "offset": {
             "title": "Offset",
             "type": "integer"
@@ -20612,11 +20687,11 @@
           }
         },
         "required": [
-          "items",
-          "total",
           "offset",
           "limit",
-          "has_more"
+          "has_more",
+          "items",
+          "total"
         ],
         "title": "WorkbenchKnowledgePageResponse",
         "type": "object"
@@ -20886,6 +20961,17 @@
             "title": "Box",
             "type": "string"
           },
+          "can_view_original": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Can View Original"
+          },
           "created_at": {
             "anyOf": [
               {
@@ -20909,6 +20995,17 @@
               }
             ],
             "title": "Expires At"
+          },
+          "grant_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grant Status"
           },
           "reason": {
             "anyOf": [
@@ -20963,6 +21060,29 @@
           "status": {
             "title": "Status",
             "type": "string"
+          },
+          "timeout_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timeout At"
+          },
+          "waiting_hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Waiting Hint"
           }
         },
         "required": [
@@ -20975,6 +21095,10 @@
       },
       "WorkbenchOriginalAccessResponse": {
         "properties": {
+          "has_more": {
+            "title": "Has More",
+            "type": "boolean"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/WorkbenchOriginalAccessItem"
@@ -20982,12 +21106,34 @@
             "title": "Items",
             "type": "array"
           },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "next_offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Offset"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
           "total": {
             "title": "Total",
             "type": "integer"
           }
         },
         "required": [
+          "offset",
+          "limit",
+          "has_more",
           "items",
           "total"
         ],
@@ -21471,6 +21617,10 @@
       },
       "WorkbenchReviewsResponse": {
         "properties": {
+          "has_more": {
+            "title": "Has More",
+            "type": "boolean"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/WorkbenchReviewItem"
@@ -21478,12 +21628,34 @@
             "title": "Items",
             "type": "array"
           },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "next_offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Offset"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
           "total": {
             "title": "Total",
             "type": "integer"
           }
         },
         "required": [
+          "offset",
+          "limit",
+          "has_more",
           "items",
           "total"
         ],
@@ -21558,6 +21730,13 @@
               }
             ],
             "title": "Error Code"
+          },
+          "group_totals": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Group Totals",
+            "type": "object"
           },
           "my_tasks": {
             "items": {
@@ -21804,6 +21983,11 @@
           "ingest": {
             "default": 0,
             "title": "Ingest",
+            "type": "integer"
+          },
+          "ingest_to_confirm": {
+            "default": 0,
+            "title": "Ingest To Confirm",
             "type": "integer"
           },
           "original_access_inbox": {
@@ -25713,6 +25897,18 @@
       "get": {
         "operationId": "list_admin_ingest_api_v1_admin_ingest_get",
         "parameters": [
+          {
+            "description": "按页只返回失败记录，同时提供当前窗口的各状态统计",
+            "in": "query",
+            "name": "failures_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "按页只返回失败记录，同时提供当前窗口的各状态统计",
+              "title": "Failures Only",
+              "type": "boolean"
+            }
+          },
           {
             "description": "recent 包含全部非失败任务及近 7 天更新的失败任务。archived 仅包含超过 7 天的失败任务。",
             "in": "query",
@@ -31246,6 +31442,23 @@
           },
           {
             "in": "query",
+            "name": "version_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Version Id"
+            }
+          },
+          {
+            "in": "query",
             "name": "max_chars",
             "required": false,
             "schema": {
@@ -32117,6 +32330,17 @@
           },
           {
             "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
             "name": "limit",
             "required": false,
             "schema": {
@@ -32302,6 +32526,17 @@
           },
           {
             "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
             "name": "limit",
             "required": false,
             "schema": {
@@ -32375,7 +32610,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/WorkbenchKnowledgeListResponse"
+                  "$ref": "#/components/schemas/WorkbenchKnowledgePageResponse"
                 }
               }
             },
@@ -32402,6 +32637,17 @@
       "get": {
         "operationId": "list_pending_reviews_api_v1_agent_gateway_reviews_pending_get",
         "parameters": [
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
           {
             "in": "query",
             "name": "limit",
@@ -45543,6 +45789,188 @@
         ]
       }
     },
+    "/api/v1/original-access/requests/{request_id}/remind": {
+      "post": {
+        "operationId": "remind_request_api_v1_original_access_requests__request_id__remind_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Request Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User-Id"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "kap_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kap Session"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "kap_active_company_role",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kap Active Company Role"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateRequestResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remind Request",
+        "tags": [
+          "original-access"
+        ]
+      }
+    },
+    "/api/v1/original-access/requests/{request_id}/withdraw": {
+      "post": {
+        "operationId": "withdraw_request_api_v1_original_access_requests__request_id__withdraw_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Request Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User-Id"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "kap_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kap Session"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "kap_active_company_role",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kap Active Company Role"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateRequestResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Withdraw Request",
+        "tags": [
+          "original-access"
+        ]
+      }
+    },
     "/api/v1/preview/{credential_id}": {
       "get": {
         "operationId": "use_preview_entry_api_v1_preview__credential_id__get",
@@ -49336,6 +49764,98 @@
           }
         },
         "summary": "Get Workbench Overview",
+        "tags": [
+          "workbench"
+        ]
+      }
+    },
+    "/api/v1/workbench/tasks": {
+      "get": {
+        "operationId": "task_page_api_v1_workbench_tasks_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Dev-User-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User-Id"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "kap_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kap Session"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "kap_active_company_role",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kap Active Company Role"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkbenchTaskCenterSection"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Task Page",
         "tags": [
           "workbench"
         ]

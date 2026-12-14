@@ -43,6 +43,7 @@ export function useAdminIngest() {
   const targetId = params.get("target_id");
   const locationKey = useLocation().key;
   const [navigationError, setNavigationError] = useState<string | null>(null);
+  const [summaryCounts, setSummaryCounts] = useState<Record<string, number> | null>(null);
   const [ingestItems, setIngestItems] = useState<AdminIngestItemDTO[]>([]);
   const [ingestState, setIngestState] = useState<LoadState>("loading");
   const [opsIndex, setOpsIndex] = useState<OpsIndexingDTO | null>(null);
@@ -115,15 +116,23 @@ export function useAdminIngest() {
     const requestId = ++ingestRequestRef.current;
     setIngestState((current) => (current === "ready" ? current : "loading"));
     try {
-      const items = (await fetchAdminIngest({ failureWindow: "recent" })).items;
+      const { items, status_counts } = await fetchAdminIngest({
+        failureWindow: "recent",
+        failuresOnly: true,
+        limit: 10,
+      });
       if (ingestRequestRef.current !== requestId) return null;
       setIngestItems(items);
+      setSummaryCounts(status_counts ?? null);
       setIngestState("ready");
       setRefreshErrors((current) => ({ ...current, ingest: false }));
       return items;
     } catch (error) {
       if (ingestRequestRef.current !== requestId) return null;
-      if (error instanceof ApiError && [401, 403].includes(error.status)) setIngestItems([]);
+      if (error instanceof ApiError && [401, 403].includes(error.status)) {
+        setIngestItems([]);
+        setSummaryCounts(null);
+      }
       const denied = error instanceof ApiError && [401, 403].includes(error.status);
       setIngestState((current) => (!denied && current === "ready" ? "ready" : "error"));
       setRefreshErrors((current) => ({ ...current, ingest: true }));
@@ -508,10 +517,11 @@ export function useAdminIngest() {
   }, [recordJob, refreshAll, retryTarget, targetBusy]);
 
   const ingestCounts = useMemo(() => {
+    if (summaryCounts) return new Map(Object.entries(summaryCounts));
     const counts = new Map<string, number>();
     for (const item of ingestItems) counts.set(item.status, (counts.get(item.status) ?? 0) + 1);
     return counts;
-  }, [ingestItems]);
+  }, [ingestItems, summaryCounts]);
   const failedIngestItems = useMemo(
     () => ingestItems.filter((item) => item.status === "failed"),
     [ingestItems],
@@ -605,7 +615,7 @@ export function useAdminIngest() {
     recoverySummary.parse_interrupted ??
     Math.max(0, recoverySummary.interrupted - submissionInterrupted);
   const runtimeAttentionCount =
-    failedIngestItems.length +
+    (ingestCounts.get("failed") ?? 0) +
     (opsIndex?.counts.parse_failed ?? 0) +
     (opsIndex?.counts.kb_init_failed ?? 0);
   const foundationStatus = opsIndex?.last_reconcile

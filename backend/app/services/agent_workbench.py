@@ -20,14 +20,14 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.errors import denied as _denied  # noqa: F401
 from app.db.utils import utc_now
 from app.models.identity import Project
-from app.models.knowledge import KnowledgeAsset, KnowledgeAssetVersion
+from app.models.knowledge import KnowledgeAsset, KnowledgeAssetTag, KnowledgeAssetVersion
 from app.schemas.agent_workbench import (
     AgentWorkbenchTodoItem,
     WorkbenchKnowledgeCard,
@@ -63,7 +63,7 @@ from app.services import ingest as ingest_service
 from app.services import knowledge as knowledge_service
 from app.services import original_access as original_access_service
 from app.services import review as review_service
-from app.services.permission import decide
+from app.services.permission import decide, discovery_filter
 from app.services.permission_rules import load_access_policy
 from app.services.source_content import extract_current_version_text
 from app.services.storage import LocalFileStorage
@@ -146,6 +146,27 @@ def _active_asset_stmt():
     )
 
 
+def _visible_query(stmt, caller, rule, tags=None):
+    stmt = stmt.where(discovery_filter(caller), gateway.asset_ceiling_filter(rule))
+    for name in sorted({t.strip() for t in tags or [] if t.strip()}):
+        stmt = stmt.where(KnowledgeAsset.tags.any(KnowledgeAssetTag.tag_name == name))
+    return stmt
+
+
+async def _card_page(session, caller, rule, stmt, offset, limit, tags=None):
+    stmt = _visible_query(stmt, caller, rule, tags)
+    total = await session.scalar(stmt.with_only_columns(func.count(KnowledgeAsset.id)))
+    assets = list(
+        await session.scalars(
+            stmt.order_by(KnowledgeAsset.updated_at.desc(), KnowledgeAsset.id.desc())
+            .offset(offset)
+            .limit(limit)
+        )
+    )
+    cards = await _visible_cards(session, caller, rule, assets, await load_access_policy(session))
+    return cards, total or 0
+
+
 def _to_card(
     caller: CallerContext,
     asset: KnowledgeAsset,
@@ -212,7 +233,7 @@ async def _visible_cards(
         )
         for a in visible
     ]
-    cards.sort(key=lambda c: _aware(c.updated_at), reverse=True)
+    cards.sort(key=lambda c: (_aware(c.updated_at), c.asset_id), reverse=True)
     return cards
 
 
@@ -356,7 +377,13 @@ async def list_todos(
             AgentWorkbenchTodoItem(
                 todo_id=f"ingest:{t.id}",
                 type="ingest",
-                title="待确认入库任务",
+                title={
+                    "pending_confirmation": "待核对并确认入库",
+                    "waiting_review": "等待审核",
+                    "processing": "系统处理中",
+                    "failed": "处理失败，请重试" if t.retryable else "处理失败，请查看处理说明",
+                    "rejected": "审核未通过，请修改后重新上传",
+                }.get(t.status, "等待系统处理"),
                 status=t.status,
                 project_id=t.target_project_id,
                 asset_id=None,  # 尚未生成资产
@@ -377,6 +404,7 @@ async def list_todos(
     counts = WorkbenchTodoCounts(
         reviews=len(my_reviews),
         ingest=len(pending_ingest),
+        ingest_to_confirm=sum(t.status == "pending_confirmation" for t in pending_ingest),
         original_access_mine=len(mine),
         original_access_inbox=len(inbox),
     )
@@ -401,10 +429,8 @@ async def list_recent_knowledge(
         stmt = stmt.where(KnowledgeAsset.scope == scope)
     if project_id is not None:
         stmt = stmt.where(KnowledgeAsset.project_id == project_id)
-    assets = list((await session.execute(stmt)).scalars().all())
-    policy = await load_access_policy(session)
-    cards = await _visible_cards(session, caller, rule, assets, policy)
-    return WorkbenchKnowledgeListResponse(items=cards[:lim], total=len(cards))
+    cards, total = await _card_page(session, caller, rule, stmt, 0, lim)
+    return WorkbenchKnowledgeListResponse(items=cards, total=total)
 
 
 async def list_accessible_knowledge(
@@ -439,13 +465,7 @@ async def list_accessible_knowledge(
         stmt = stmt.where(KnowledgeAsset.updated_at >= updated_from)
     if updated_to:
         stmt = stmt.where(KnowledgeAsset.updated_at <= updated_to)
-    assets = list((await session.execute(stmt)).scalars().all())
-    if tags:
-        wanted = {tag.strip() for tag in tags if tag.strip()}
-        assets = [a for a in assets if wanted.issubset({t.tag_name for t in a.tags})]
-    policy = await load_access_policy(session)
-    cards = await _visible_cards(session, caller, rule, assets, policy)
-    page = cards[safe_offset : safe_offset + safe_limit]
+    page, total = await _card_page(session, caller, rule, stmt, safe_offset, safe_limit, tags)
     await _audit_agent_read(
         session,
         caller,
@@ -460,10 +480,7 @@ async def list_accessible_knowledge(
     )
     return WorkbenchKnowledgePageResponse(
         items=page,
-        total=len(cards),
-        offset=safe_offset,
-        limit=safe_limit,
-        has_more=safe_offset + len(page) < len(cards),
+        **_page_info(safe_offset, safe_limit, total),
     )
 
 
@@ -480,19 +497,14 @@ async def list_visible_tags(
     stmt = _active_asset_stmt()
     if scope not in (None, "all"):
         stmt = stmt.where(KnowledgeAsset.scope == scope)
-    assets = list((await session.execute(stmt)).scalars().all())
-    policy = await load_access_policy(session)
-    visible = [
-        asset
-        for asset in assets
-        if decide(caller, asset, AccessLayer.discovery, policy=policy).allowed
-        and gateway.asset_within_ceiling(rule, asset)
-    ]
-    counts: dict[str, int] = {}
-    for asset in visible:
-        for tag in asset.tags:
-            counts[tag.tag_name] = counts.get(tag.tag_name, 0) + 1
-    items = [WorkbenchTagItem(name=name, count=count) for name, count in sorted(counts.items())]
+    ids = _visible_query(stmt, caller, rule).with_only_columns(KnowledgeAsset.id)
+    rows = await session.execute(
+        select(KnowledgeAssetTag.tag_name, func.count(KnowledgeAssetTag.id))
+        .where(KnowledgeAssetTag.asset_id.in_(ids))
+        .group_by(KnowledgeAssetTag.tag_name)
+        .order_by(KnowledgeAssetTag.tag_name)
+    )
+    items = [WorkbenchTagItem(name=name, count=count) for name, count in rows]
     await _audit_agent_read(
         session,
         caller,
@@ -584,6 +596,7 @@ async def get_knowledge_content(
     *,
     storage: LocalFileStorage,
     offset: int = 0,
+    version_id: uuid.UUID | None = None,
     max_chars: int = 4000,
     trace_id: str | None = None,
 ) -> WorkbenchKnowledgeContent:
@@ -623,6 +636,10 @@ async def get_knowledge_content(
             )
         )
     ).scalar_one_or_none()
+    if (offset > 0 and version_id is None) or (
+        version_id is not None and (version is None or version.id != version_id)
+    ):
+        raise _denied(409, "knowledge_version_changed", "续读需要同一版本，请从第一页重新读取")
     source = await extract_current_version_text(
         session,
         storage,
@@ -653,6 +670,7 @@ async def get_knowledge_content(
     )
     return WorkbenchKnowledgeContent(
         asset_id=asset_id,
+        version_id=version.id if version else None,
         content=content,
         content_available=source.available,
         content_status=source.status,
@@ -673,10 +691,11 @@ async def list_project_knowledge(
     rule,
     project_id: uuid.UUID,
     *,
+    offset: int = 0,
     limit: int | None = None,
     phase: str | None = None,
     tags: list[str] | None = None,
-) -> WorkbenchKnowledgeListResponse:
+) -> WorkbenchKnowledgePageResponse:
     await _load_knowledge_library_project(session, caller, rule, project_id)
     lim = _clamp(limit, default=30, lo=1, hi=30)
 
@@ -686,14 +705,8 @@ async def list_project_knowledge(
     )
     if phase:
         stmt = stmt.where(KnowledgeAsset.lifecycle_phase_key == phase)
-    assets = list((await session.execute(stmt)).scalars().all())
-    if tags:
-        wanted = set(tags)
-        assets = [a for a in assets if wanted.intersection({t.tag_name for t in a.tags})]
-
-    policy = await load_access_policy(session)
-    cards = await _visible_cards(session, caller, rule, assets, policy)
-    return WorkbenchKnowledgeListResponse(items=cards[:lim], total=len(cards))
+    cards, total = await _card_page(session, caller, rule, stmt, offset, lim, tags)
+    return WorkbenchKnowledgePageResponse(items=cards, **_page_info(offset, lim, total))
 
 
 # ---------------------------------------------------------------------------
@@ -718,11 +731,15 @@ async def get_project_brief(
         KnowledgeAsset.scope == KnowledgeScope.project.value,
         KnowledgeAsset.project_id == project_id,
     )
-    assets = list((await session.execute(stmt)).scalars().all())
-    policy = await load_access_policy(session)
-    cards = await _visible_cards(session, caller, rule, assets, policy)
     cutoff = utc_now() - timedelta(days=_RECENT_WINDOW_DAYS)
-    recent_count = sum(1 for c in cards if _aware(c.updated_at) >= cutoff)
+    count, recent_count = (
+        await session.execute(
+            _visible_query(stmt, caller, rule).with_only_columns(
+                func.count(KnowledgeAsset.id),
+                func.count(KnowledgeAsset.id).filter(KnowledgeAsset.updated_at >= cutoff),
+            )
+        )
+    ).one()
 
     reviews = await review_service.list_reviews(session, caller)
     pending_reviews = sum(
@@ -743,7 +760,7 @@ async def get_project_brief(
         access_label=discovered.access_label,
         phase=project.lifecycle_phase_key,
         my_role=caller.active_project_roles.get(project_id),
-        knowledge_count=len(cards),
+        knowledge_count=count,
         recent_asset_count=recent_count,
         pending_review_count=pending_reviews,
         pending_original_request_count=pending_oar,
@@ -761,8 +778,19 @@ def _due_hint(status: str) -> str:
     return "进行中"
 
 
+def _page_info(offset: int, limit: int, total: int) -> dict:
+    more = offset + limit < total
+    return {
+        "total": total,
+        "offset": offset,
+        "limit": limit,
+        "has_more": more,
+        "next_offset": offset + limit if more else None,
+    }
+
+
 async def list_pending_reviews(
-    session: AsyncSession, caller: CallerContext, rule, *, limit: int | None = None
+    session: AsyncSession, caller: CallerContext, rule, *, offset: int = 0, limit: int | None = None
 ) -> WorkbenchReviewsResponse:
     lim = _clamp(limit, default=20, lo=1, hi=20)
     reviews = await review_service.list_reviews(session, caller)
@@ -772,7 +800,7 @@ async def list_pending_reviews(
         if r.status in _NON_TERMINAL_REVIEW
         and gateway.target_within_scope(rule, r.target_scope, r.target_project_id)
     ]
-    pending.sort(key=lambda r: _aware(r.created_at), reverse=True)
+    pending.sort(key=lambda r: (_aware(r.created_at), r.id), reverse=True)
     conf = await _asset_conf_map(
         session, {r.target_asset_id for r in pending if r.target_asset_id is not None}
     )
@@ -792,9 +820,9 @@ async def list_pending_reviews(
             created_at=r.created_at,
             due_hint=_due_hint(r.status),
         )
-        for r in pending[:lim]
+        for r in pending[offset : offset + lim]
     ]
-    return WorkbenchReviewsResponse(items=items, total=len(pending))
+    return WorkbenchReviewsResponse(items=items, **_page_info(offset, lim, len(pending)))
 
 
 # ---------------------------------------------------------------------------
@@ -806,12 +834,22 @@ async def list_original_access_requests(
     rule,
     *,
     box: str = "mine",
+    offset: int = 0,
     limit: int | None = None,
 ) -> WorkbenchOriginalAccessResponse:
     safe_box = box if box in ("mine", "inbox") else "mine"
     lim = _clamp(limit, default=20, lo=1, hi=20)
     requests = await _scoped_original_requests(session, caller, rule, box=safe_box)
-    conf = await _asset_conf_map(session, {it.asset_id for it in requests[:lim]})
+    conf = await _asset_conf_map(session, {it.asset_id for it in requests[offset : offset + lim]})
+    current = {}
+    if safe_box == "mine" and conf:
+        assets = list(
+            await session.scalars(_active_asset_stmt().where(KnowledgeAsset.id.in_(conf.keys())))
+        )
+        visible = await _visible_cards(
+            session, caller, rule, assets, await load_access_policy(session)
+        )
+        current = {card.asset_id: card.can_view_original for card in visible}
     items = [
         WorkbenchOriginalAccessItem(
             request_id=it.request_id,
@@ -824,8 +862,12 @@ async def list_original_access_requests(
             reason=it.reason,
             created_at=it.created_at,
             reviewed_at=it.reviewed_at,
-            expires_at=None,  # 授权过期时间不在申请视图；不经 MCP 暴露 grant 细节
+            expires_at=it.grant_expires_at,
+            grant_status=it.grant_status,
+            can_view_original=current.get(it.asset_id),
+            waiting_hint=it.waiting_hint,
+            timeout_at=it.timeout_at,
         )
-        for it in requests[:lim]
+        for it in requests[offset : offset + lim]
     ]
-    return WorkbenchOriginalAccessResponse(items=items, total=len(requests))
+    return WorkbenchOriginalAccessResponse(items=items, **_page_info(offset, lim, len(requests)))

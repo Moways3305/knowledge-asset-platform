@@ -13,6 +13,11 @@ export interface OriginalAccessRequestDTO {
   reviewer_name: string | null;
   requested_access_layer: string;
   status: string;
+  waiting_hint?: string | null;
+  timeout_at?: string | null;
+  can_remind?: boolean;
+  can_withdraw?: boolean;
+  can_approve?: boolean;
   reason: string | null;
   review_note: string | null;
   created_at: string;

@@ -454,3 +454,60 @@ async def test_requester_context_unaffected(db_session):
     user = await load_user_with_roles(db_session, user_id=USER_CONSULTANT)
     ctx = build_caller_context(user)
     assert PROJECT_BETA not in ctx.active_project_ids  # 仍非 BETA active 成员
+
+
+async def test_needs_update_cannot_start_unapprovable_request(client, db_session):
+    from app.seed.dev_seed import KA_PROJECT_BETA_L3
+
+    asset = await db_session.get(KnowledgeAsset, KA_PROJECT_BETA_L3)
+    asset.asset_status = "needs_update"
+    await db_session.commit()
+    path = f"/api/v1/knowledge/{asset.id}"
+    details = (await client.get(path, headers=_hdr(USER_CONSULTANT))).json()
+    assert not details["access_info"]["can_request_original"]
+    result = await client.post(
+        path + "/original-access/request", headers=_hdr(USER_CONSULTANT), json={"reason": "待更新"}
+    )
+    assert result.status_code == 409
+    assert result.json()["detail"]["denied_reason"] == "knowledge_asset_not_active"
+
+
+async def test_requester_can_remind_and_withdraw_but_cannot_self_review(client, db_session):
+    from app.seed.dev_seed import KA_PROJECT_BETA_L3
+
+    result = await client.post(
+        f"/api/v1/knowledge/{KA_PROJECT_BETA_L3}/original-access/request",
+        headers=_hdr(USER_BOSS),
+        json={},
+    )
+    rid = result.json()["request"]["request_id"]
+    path = f"/api/v1/original-access/requests/{rid}"
+    inbox = (
+        await client.get("/api/v1/original-access/requests?box=inbox", headers=_hdr(USER_BOSS))
+    ).json()["items"]
+    assert not any(item["request_id"] == rid for item in inbox)
+    for action in ("approve", "reject"):
+        assert (
+            await client.post(f"{path}/{action}", headers=_hdr(USER_BOSS), json={})
+        ).status_code == 403
+    for action in ("withdraw", "remind"):
+        assert (
+            await client.post(f"{path}/{action}", headers=_hdr(USER_CONSULTANT))
+        ).status_code == 404
+    assert (await client.post(f"{path}/remind", headers=_hdr(USER_BOSS))).status_code == 200
+    from app.models.outbox import DomainEventOutbox
+
+    assert (await client.post(f"{path}/remind", headers=_hdr(USER_BOSS))).status_code == 200
+    assert (
+        await db_session.scalar(
+            select(func.count())
+            .select_from(DomainEventOutbox)
+            .where(DomainEventOutbox.idempotency_key.like(f"original-access-reminder:{rid}:%"))
+        )
+        == 1
+    )
+    assert (await client.post(f"{path}/withdraw", headers=_hdr(USER_BOSS))).json()[
+        "status"
+    ] == "cancelled"
+    assert (await client.post(f"{path}/remind", headers=_hdr(USER_BOSS))).status_code == 409
+    assert not await oa.has_active_grant(db_session, USER_BOSS, KA_PROJECT_BETA_L3)

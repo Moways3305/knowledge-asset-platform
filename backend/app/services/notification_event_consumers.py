@@ -190,7 +190,14 @@ async def consume_notification_event(
         request = await session.get(OriginalAccessRequest, event.aggregate_id)
         if request is None:
             raise LookupError("original_access_event_aggregate_missing")
-        await notifications.notify_original_access_pending(session, request, page=page)
+        await notifications.notify_original_access_pending(
+            session,
+            request,
+            page=page,
+            reminder_key=event.idempotency_key
+            if event.idempotency_key.startswith("original-access-reminder:")
+            else None,
+        )
     elif event.event_type == domain_events.ORIGINAL_ACCESS_DECIDED:
         request = await session.get(OriginalAccessRequest, event.aggregate_id)
         if request is None:

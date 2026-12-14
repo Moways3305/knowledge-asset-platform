@@ -99,7 +99,13 @@ _TODO_FIELDS = (
     "asset_title",
     "created_at",
 )
-_TODO_COUNT_FIELDS = ("reviews", "ingest", "original_access_mine", "original_access_inbox")
+_TODO_COUNT_FIELDS = (
+    "reviews",
+    "ingest",
+    "ingest_to_confirm",
+    "original_access_mine",
+    "original_access_inbox",
+)
 _KNOWLEDGE_CARD_FIELDS = (
     "asset_id",
     "title",
@@ -131,6 +137,7 @@ _SUMMARY_FIELDS = (
     "existing_original_request_status",
 )
 _CONTENT_FIELDS = (
+    "version_id",
     "asset_id",
     "content",
     "content_available",
@@ -178,6 +185,10 @@ _ORIGINAL_ACCESS_FIELDS = (
     "created_at",
     "reviewed_at",
     "expires_at",
+    "grant_status",
+    "can_view_original",
+    "waiting_hint",
+    "timeout_at",
 )
 
 
@@ -377,6 +388,13 @@ def _pick(value: dict[str, Any], fields: tuple[str, ...]) -> dict[str, Any]:
     return {key: value[key] for key in fields if key in value}
 
 
+def _page(data: dict[str, Any], fields: tuple[str, ...]) -> dict[str, Any]:
+    return {
+        **_pick(data, ("total", "offset", "limit", "has_more", "next_offset")),
+        "items": [_pick(item, fields) for item in data.get("items", [])],
+    }
+
+
 def _request_bearer(ctx: Context | None) -> str:
     try:
         if ctx is None:
@@ -473,6 +491,8 @@ class _ToolGateway:
         elif response.status_code == 409:
             denied_reason, result = "operation_conflict", "rejected"
             message = "操作状态已变化或业务条件不满足，请重新查询详情并核验，不要盲目重试。"
+            if tool_name == "kap_get_knowledge_content":
+                message = "版本已变化或缺少版本号，请丢弃已读片段并从第一页重新读取。"
         elif response.status_code >= 500:
             remote_mcp_metrics.tool_errors += 1
             denied_reason, result = "service_unavailable", "error"
@@ -724,13 +744,7 @@ def build_remote_mcp(kap_app: FastAPI) -> FastMCP:
             if value is not None
         }
         data = await gateway_client.request(ctx, tool_name, "GET", path, params=params)
-        return {
-            "items": [_pick(item, _KNOWLEDGE_CARD_FIELDS) for item in data.get("items", [])],
-            "total": data.get("total", 0),
-            "offset": data.get("offset", offset),
-            "limit": data.get("limit", limit),
-            "has_more": bool(data.get("has_more", False)),
-        }
+        return _page(data, _KNOWLEDGE_CARD_FIELDS)
 
     if "kap_list_my_personal_knowledge" in enabled:
 
@@ -814,16 +828,21 @@ def build_remote_mcp(kap_app: FastAPI) -> FastMCP:
         async def kap_get_knowledge_content(
             asset_id: str,
             offset: int = 0,
+            version_id: str | None = None,
             max_chars: int = 4000,
             ctx: Context | None = None,
         ) -> object:
-            """读取当前版本的正文。每页重新校验原文权；has_more 为真时用 next_offset 读取下一页。"""
+            """读取当前版本的正文。每页重新校验原文权；续读须同时传回 version_id 和 next_offset（作为 offset），换版后从头读取。"""
             data = await gateway_client.request(
                 ctx,
                 "kap_get_knowledge_content",
                 "GET",
                 f"/api/v1/agent-gateway/knowledge/{asset_id}/content",
-                params={"offset": offset, "max_chars": max_chars},
+                params={
+                    "offset": offset,
+                    "max_chars": max_chars,
+                    **({"version_id": version_id} if version_id else {}),
+                },
             )
             return _pick(data, _CONTENT_FIELDS)
 
@@ -849,15 +868,21 @@ def build_remote_mcp(kap_app: FastAPI) -> FastMCP:
         @mcp.tool()
         async def kap_list_project_knowledge(
             project_id: str,
+            offset: int = 0,
             limit: int | None = None,
             phase: str | None = None,
             tags: list[str] | None = None,
             ctx: Context | None = None,
         ) -> object:
-            """列出项目内可发现资料；摘要项目只返回安全摘要卡片。"""
+            """列出项目内可发现资料；摘要项目只返回安全摘要卡片。有后续页时将 next_offset 作为 offset 继续查询。"""
             params = {
                 key: value
-                for key, value in {"limit": limit, "phase": phase, "tags": tags}.items()
+                for key, value in {
+                    "offset": offset,
+                    "limit": limit,
+                    "phase": phase,
+                    "tags": tags,
+                }.items()
                 if value is not None
             }
             data = await gateway_client.request(
@@ -867,7 +892,7 @@ def build_remote_mcp(kap_app: FastAPI) -> FastMCP:
                 f"/api/v1/agent-gateway/projects/{project_id}/knowledge",
                 params=params,
             )
-            return [_pick(item, _KNOWLEDGE_CARD_FIELDS) for item in data.get("items", [])]
+            return _page(data, _KNOWLEDGE_CARD_FIELDS)
 
     if "kap_get_project_brief" in enabled:
 
@@ -886,28 +911,29 @@ def build_remote_mcp(kap_app: FastAPI) -> FastMCP:
 
         @mcp.tool()
         async def kap_list_pending_reviews(
-            limit: int | None = None, ctx: Context | None = None
+            offset: int = 0, limit: int | None = None, ctx: Context | None = None
         ) -> object:
-            """列出当前用户可处理或可见的待审核事项。"""
+            """列出当前用户可处理或可见的待审核事项。有后续页时将 next_offset 作为 offset 继续查询。"""
             data = await gateway_client.request(
                 ctx,
                 "kap_list_pending_reviews",
                 "GET",
                 "/api/v1/agent-gateway/reviews/pending",
-                params={"limit": limit} if limit is not None else None,
+                params={"offset": offset, **({"limit": limit} if limit is not None else {})},
             )
-            return [_pick(item, _REVIEW_FIELDS) for item in data.get("items", [])]
+            return _page(data, _REVIEW_FIELDS)
 
     if "kap_list_original_access_requests" in enabled:
 
         @mcp.tool()
         async def kap_list_original_access_requests(
             box: str = "mine",
+            offset: int = 0,
             limit: int | None = None,
             ctx: Context | None = None,
         ) -> object:
-            """列出我的原文申请或待我审批申请，不返回 grant 或预览地址。"""
-            params: dict[str, Any] = {"box": box}
+            """列出我的原文申请或待我审批申请，不返回 grant 或预览地址。有后续页时将 next_offset 作为 offset 继续查询。"""
+            params: dict[str, Any] = {"box": box, "offset": offset}
             if limit is not None:
                 params["limit"] = limit
             data = await gateway_client.request(
@@ -917,7 +943,7 @@ def build_remote_mcp(kap_app: FastAPI) -> FastMCP:
                 "/api/v1/agent-gateway/original-access/requests",
                 params=params,
             )
-            return [_pick(item, _ORIGINAL_ACCESS_FIELDS) for item in data.get("items", [])]
+            return _page(data, _ORIGINAL_ACCESS_FIELDS)
 
     register_operation_tools(mcp, gateway_client, enabled)
     return mcp

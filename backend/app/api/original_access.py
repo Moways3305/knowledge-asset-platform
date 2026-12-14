@@ -179,3 +179,27 @@ async def list_grants(
     return await oa_service.list_grants(
         session, caller, status=status, offset=offset, limit=limit, request_id=request_id
     )
+
+
+@router.post("/original-access/requests/{request_id}/withdraw")
+async def withdraw_request(
+    request_id: uuid.UUID,
+    request: Request,
+    caller: CallerContext = Depends(get_caller_context),
+    session: AsyncSession = Depends(get_db),
+) -> CreateRequestResponse:
+    return await oa_service.manage_own_request(
+        session, caller, request_id, get_trace_id(request), remind=False
+    )
+
+
+@router.post("/original-access/requests/{request_id}/remind")
+async def remind_request(
+    request_id: uuid.UUID,
+    request: Request,
+    caller: CallerContext = Depends(get_caller_context),
+    session: AsyncSession = Depends(get_db),
+) -> CreateRequestResponse:
+    return await oa_service.manage_own_request(
+        session, caller, request_id, get_trace_id(request), remind=True
+    )

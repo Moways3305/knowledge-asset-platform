@@ -207,18 +207,6 @@
   font: inherit;
 }
 
-.pk-more-filter-panel .pk-archive-toggle {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 36px;
-}
-
-.pk-archive-toggle input {
-  min-height: auto;
-  width: auto;
-}
-
 .pk-result-total {
   white-space: nowrap;
   color: #566078;
@@ -809,5 +797,18 @@
   }
   .workspace-shell .pk-page table.pk-table.product-data-table thead:has(th:first-child input) {
     display: block;
+  }
+}
+
+@media (max-width: 767px) {
+  .pk-page .product-page-header {
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .pk-page .pk-table-wrap .pk-table thead tr {
+    padding-block: 2px;
+  }
+  .pk-page .pk-table-wrap .pk-table tbody tr {
+    padding-block: 7px;
   }
 }

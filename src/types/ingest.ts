@@ -321,6 +321,7 @@ export interface AdminIngestItemDTO {
 }
 
 export interface AdminIngestListResponseDTO {
+  status_counts?: Record<string, number> | null;
   items: AdminIngestItemDTO[];
   total: number;
 }

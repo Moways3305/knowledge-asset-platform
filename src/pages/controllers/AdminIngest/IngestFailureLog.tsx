@@ -27,23 +27,39 @@ function FailureRows({ items }: { items: AdminIngestItemDTO[] }) {
 
 const PAGE_SIZE = 20;
 
-function ArchivedFailures({ recent }: { recent: AdminIngestItemDTO[] }) {
+function FailurePages({
+  recent,
+  recentTotal,
+  range,
+}: {
+  recent: AdminIngestItemDTO[];
+  recentTotal: number;
+  range: LogWindow;
+}) {
+  const archived = range === "archived";
+  const pageSize = archived ? PAGE_SIZE : 10;
   const [page, setPage] = useState(1);
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<AdminIngestListResponseDTO | null>(null);
   const [failed, setFailed] = useState(false);
 
-  // The overview replaces recent on manual and automatic refresh. Keep the open archive in sync.
+  // The overview supplies the first recent page. Revalidate any other open page on refresh.
   useEffect(() => {
+    if (!archived && page === 1) return;
     const request = new AbortController();
     setFailed(false);
     fetchAdminIngest(
-      { failureWindow: "archived", offset: (page - 1) * PAGE_SIZE, limit: PAGE_SIZE },
+      {
+        failureWindow: range,
+        ...(!archived ? { failuresOnly: true } : {}),
+        offset: (page - 1) * pageSize,
+        limit: pageSize,
+      },
       request.signal,
     ).then(
       (response) => {
         if (request.signal.aborted) return;
-        const lastPage = Math.max(1, Math.ceil(response.total / PAGE_SIZE));
+        const lastPage = Math.max(1, Math.ceil(response.total / pageSize));
         if (page > lastPage) {
           setResult(null);
           setPage(lastPage);
@@ -57,58 +73,55 @@ function ArchivedFailures({ recent }: { recent: AdminIngestItemDTO[] }) {
       },
     );
     return () => request.abort();
-  }, [page, attempt, recent]);
+  }, [page, attempt, recent, range, archived, pageSize]);
 
   if (failed)
     return (
       <p role="alert">
-        归档记录暂时无法加载。{" "}
+        失败记录暂时无法加载。{" "}
         <button className="btn-small" onClick={() => setAttempt(attempt + 1)}>
           重试
         </button>
       </p>
     );
-  if (!result) return <p role="status">正在读取归档记录…</p>;
-  if (!result.total) return <p>暂无已归档的失败入库项。</p>;
+  const current = !archived && page === 1 ? { items: recent, total: recentTotal } : result;
+  if (!current) return <p role="status">正在读取失败记录…</p>;
+  if (!current.total)
+    return <p>{archived ? "暂无已归档的失败入库项。" : "近 7 天没有失败入库项。"}</p>;
   return (
     <>
-      <FailureRows items={result.items} />
-      <PagePagination
-        ariaLabel="失败入库归档分页"
-        page={page}
-        totalPages={Math.ceil(result.total / PAGE_SIZE)}
-        onPageChange={(next) => {
-          setResult(null);
-          setPage(next);
-        }}
-        summary={`共 ${result.total} 项已归档`}
-      />
+      <FailureRows items={current.items} />
+      {current.total > pageSize && (
+        <PagePagination
+          ariaLabel={archived ? "失败入库归档分页" : "近期入库失败分页"}
+          page={page}
+          totalPages={Math.ceil(current.total / pageSize)}
+          onPageChange={(next) => {
+            setResult(null);
+            setPage(next);
+          }}
+          summary={`共 ${current.total} 项${archived ? "已归档" : "近期失败"}`}
+        />
+      )}
     </>
   );
 }
 
-export function IngestFailureLog({ recent }: { recent: AdminIngestItemDTO[] }) {
+export function IngestFailureLog({
+  recent,
+  recentTotal,
+}: {
+  recent: AdminIngestItemDTO[];
+  recentTotal: number;
+}) {
   const [range, setRange] = useState<LogWindow>("recent");
-  const [showAll, setShowAll] = useState(false);
+
   return (
     <section className="ingest-failure-log" aria-label="失败入库记录">
       <div className="secops-filters">
         <LogWindowSelect label="失败记录范围" value={range} onChange={setRange} />
       </div>
-      {range === "archived" ? (
-        <ArchivedFailures recent={recent} />
-      ) : recent.length ? (
-        <>
-          <FailureRows items={showAll ? recent : recent.slice(0, 10)} />
-          {recent.length > 10 && (
-            <button className="btn-small" onClick={() => setShowAll(!showAll)}>
-              {showAll ? "收起失败项" : `查看已加载的全部 ${recent.length} 项失败`}
-            </button>
-          )}
-        </>
-      ) : (
-        <p>近 7 天没有失败入库项。</p>
-      )}
+      <FailurePages key={range} recent={recent} recentTotal={recentTotal} range={range} />
     </section>
   );
 }

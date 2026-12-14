@@ -6,8 +6,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
+import sys
 import uuid
+from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Literal, TypeAlias
 
@@ -119,6 +122,27 @@ async def resolve_version_source_task(
     return candidates[0] if len(candidates) == 1 else None
 
 
+# Bounded per-process cache of verified, immutable text. Callers still resolve the
+# current version and authorize every page before consulting this cache.
+_TEXT_PAGES: OrderedDict[tuple, tuple[SourceContent, asyncio.TimerHandle]] = OrderedDict()
+_CACHE_SLOTS = 8
+_CACHE_SECONDS = 60
+_MAX_ENTRY_BYTES = 2 * 1024 * 1024
+
+
+def _remember(key: tuple, result: SourceContent) -> None:
+    if not result.available or sys.getsizeof(result.text) > _MAX_ENTRY_BYTES:
+        return
+    existing = _TEXT_PAGES.pop(key, None)
+    if existing:
+        existing[1].cancel()
+    if len(_TEXT_PAGES) >= _CACHE_SLOTS:
+        _, (_, handle) = _TEXT_PAGES.popitem(last=False)
+        handle.cancel()
+    handle = asyncio.get_running_loop().call_later(_CACHE_SECONDS, _TEXT_PAGES.pop, key, None)
+    _TEXT_PAGES[key] = (result, handle)
+
+
 async def extract_current_version_text(
     session: AsyncSession,
     storage: LocalFileStorage,
@@ -132,28 +156,60 @@ async def extract_current_version_text(
     task = await resolve_version_source_task(session, asset_id=asset_id, version_id=version.id)
     if task is None:
         return SourceContent(text="", status=_unavailable_status(version.weknora_parse_status))
+    verified_source = task.result_version_id == version.id and bool(task.source_file_hash)
+    ocr_query = select(IngestTaskAiResult).where(
+        IngestTaskAiResult.ingest_task_id == task.id,
+        IngestTaskAiResult.ocr_status == "succeeded",
+        IngestTaskAiResult.extraction_status == "extracted",
+    )
+    ocr_stamp = (
+        await session.scalar(ocr_query.with_only_columns(IngestTaskAiResult.updated_at))
+        if verified_source
+        else None
+    )
     try:
-        content = storage.resolve_path(task.source_file_ref).read_bytes()
+        path = storage.resolve_path(task.source_file_ref)
+        stat = path.stat()
+        key = (
+            asset_id,
+            version.id,
+            task.id,
+            task.updated_at,
+            task.source_file_hash,
+            ocr_stamp,
+            path,
+            stat.st_dev,
+            stat.st_ino,
+            stat.st_size,
+            stat.st_mtime_ns,
+            stat.st_ctime_ns,
+        )
+        if verified_source and key in _TEXT_PAGES:
+            cached_result, expiry = _TEXT_PAGES[key]
+            if expiry.when() > asyncio.get_running_loop().time():
+                _TEXT_PAGES.move_to_end(key)
+                return cached_result
+        content = await asyncio.to_thread(path.read_bytes)
     except (OSError, StorageError, ValueError):
         return SourceContent(text="", status=_unavailable_status(version.weknora_parse_status))
 
-    # Native extraction cannot reproduce OCR pages. Only reuse a completed OCR
-    # result when both the version link and the controlled source bytes match.
-    if task.result_version_id == version.id and task.source_file_hash:
-        ocr_text = await session.scalar(
-            select(IngestTaskAiResult.extracted_text).where(
-                IngestTaskAiResult.ingest_task_id == task.id,
-                IngestTaskAiResult.ocr_status == "succeeded",
-                IngestTaskAiResult.extraction_status == "extracted",
+    verified = (
+        verified_source
+        and (await asyncio.to_thread(hashlib.sha256, content)).hexdigest() == task.source_file_hash
+    )
+    if verified and ocr_stamp:
+        text = await session.scalar(
+            ocr_query.where(IngestTaskAiResult.updated_at == ocr_stamp).with_only_columns(
+                IngestTaskAiResult.extracted_text
             )
         )
-        if ocr_text and hashlib.sha256(content).hexdigest() == task.source_file_hash:
-            return SourceContent(text=ocr_text, status="available")
+        if text:
+            source = SourceContent(text=text, status="available")
+            _remember(key, source)
+            return source
 
-    result = extract_text(
-        content,
-        file_name=task.source_file_name,
-        mime=task.source_file_mime_type,
+    result = await asyncio.to_thread(
+        extract_text, content, file_name=task.source_file_name, mime=task.source_file_mime_type
     )
     extraction_statuses: dict[str, ContentStatus] = {
         "extracted": "available",
@@ -162,4 +218,7 @@ async def extract_current_version_text(
         "failed": "extraction_failed",
     }
     status = extraction_statuses.get(result.status, "extraction_failed")
-    return SourceContent(text=result.text if status == "available" else "", status=status)
+    source = SourceContent(text=result.text if status == "available" else "", status=status)
+    if verified:
+        _remember(key, source)
+    return source

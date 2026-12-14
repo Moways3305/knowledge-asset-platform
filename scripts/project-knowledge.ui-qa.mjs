@@ -767,8 +767,8 @@ try {
           !("asset_type" in capturedFilterQuery) &&
           capturedFilterQuery?.asset_status === "active" &&
           capturedFilterQuery?.confidentiality_level === "L2" &&
-          capturedFilterQuery?.updated_from === "2026-01-01" &&
-          capturedFilterQuery?.updated_to === "2026-07-16" &&
+          capturedFilterQuery?.updated_from === "2026-01-01T00:00:00+08:00" &&
+          capturedFilterQuery?.updated_to === "2026-07-16T23:59:59.999999+08:00" &&
           capturedFilterQuery?.sort_by === "title" &&
           capturedFilterQuery?.sort_direction === "asc",
         pageRequestCorrect,
