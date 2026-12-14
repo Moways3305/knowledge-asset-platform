@@ -145,6 +145,14 @@ def _wrap_weknora(exc: WeKnoraError, *, kb_update: bool = False) -> HTTPExceptio
             503, detail={"denied_reason": "weknora_not_configured", "message": "WeKnora 未配置"}
         )
     if kb_update:
+        if exc.code == "weknora_embedding_migration_required":
+            return HTTPException(
+                409,
+                detail={
+                    "denied_reason": "weknora_embedding_migration_required",
+                    "message": "知识库已有文件，请通过知识库迁移更换嵌入模型",
+                },
+            )
         if exc.status_code is not None and 400 <= exc.status_code < 500:
             return HTTPException(
                 502,

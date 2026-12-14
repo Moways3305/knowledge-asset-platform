@@ -72,6 +72,9 @@ class _FakeWeKnora:
             raise WeKnoraError("weknora_init_failed", "初始化失败")
         self.initialized.append(kb_id)
 
+    async def get_initialization_config(self, kb_id, *, trace_id=None):
+        return {"hasFiles": False}
+
     async def get_kb(self, kb_id, *, trace_id=None):
         return {
             "summary_model_id": "chat-test",

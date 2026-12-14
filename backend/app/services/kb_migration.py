@@ -32,7 +32,7 @@ from app.services import error_catalog, operation_events
 from app.services.permission import build_caller_context
 from app.services.weknora_client import WeKnoraDuplicateError, WeKnoraError, weknora_enabled
 from app.services.weknora_model_selection import _safe_model_meta
-from app.services.weknora_models import _kb_update_config, _model_ref
+from app.services.weknora_models import _model_ref, write_kb_models
 from app.worker.enqueue import enqueue_outbox_delivery
 
 _logger = logging.getLogger(__name__)
@@ -144,15 +144,15 @@ async def _create_new_kb(
         name=name, embedding_model_id=embedding.model_id, trace_id=trace_id
     )
     current_kb = await weknora.get_kb(kb_id, trace_id=trace_id)
-    config = _kb_update_config(current_kb)
-    config["llmModelId"] = chat.model_id
-    config["embeddingModelId"] = embedding.model_id
-    if multimodal is not None:
-        vlm = dict(config.get("vlm_config") or {})
-        vlm.update({"enabled": True, "model_id": multimodal.model_id})
-        config["vlm_config"] = vlm
-        config["multimodal"] = {"enabled": True}
-    await weknora.update_initialization_config(kb_id, config=config, trace_id=trace_id)
+    await write_kb_models(
+        weknora,
+        kb_id,
+        current_kb,
+        chat_id=chat.model_id,
+        embedding_id=embedding.model_id,
+        vision_id=multimodal.model_id if multimodal else None,
+        trace_id=trace_id,
+    )
     return kb_id, embedding.model_id
 
 

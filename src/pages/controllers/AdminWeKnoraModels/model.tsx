@@ -25,6 +25,7 @@ export const emptyDefaults: WeknoraDefaultModelsDTO = {
 export function kbUpdateErrorMessage(caught: unknown): string {
   if (caught instanceof ApiError) {
     const messages: Record<string, string> = {
+      weknora_embedding_migration_required: "知识库已有文件，请通过知识库迁移更换嵌入模型。",
       weknora_kb_config_rejected: "知识库配置被底座拒绝，请检查所选模型是否兼容。",
       weknora_model_type_mismatch: "所选模型类型与配置项不匹配。",
       weknora_model_slot_unsupported: "当前底座不支持更新该模型。",

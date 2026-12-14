@@ -70,6 +70,8 @@ export default function AdminWeKnoraModelsPage() {
     selectedKb,
     setSelectedKb,
     saveKbConfig,
+    kbError,
+    hasKbChanges,
     kbDraft,
     setKbDraft,
     migrationKb,
@@ -484,7 +486,7 @@ export default function AdminWeKnoraModelsPage() {
       <TaskModal
         open={selectedKb !== null}
         title={selectedKb ? `配置“${selectedKb.kb_name}”` : "配置知识库"}
-        description="选择此知识库使用的底座模型。嵌入模型变更后需通过迁移完成重新向量化。"
+        description="仅空库可直接更换嵌入模型。已有文件时，请在“更多知识库操作”中选择“迁移到新嵌入模型”。"
         onClose={() => !busy && setSelectedKb(null)}
         busy={busy}
         size="large"
@@ -503,13 +505,18 @@ export default function AdminWeKnoraModelsPage() {
             <button
               className="btn-small-primary"
               onClick={() => void saveKbConfig()}
-              disabled={busy}
+              disabled={busy || !hasKbChanges}
             >
               保存知识库配置
             </button>
           </FormActions>
         }
       >
+        {kbError && (
+          <p role="alert" className="mf-safe-error">
+            {kbError}
+          </p>
+        )}
         <div className="ws-form-grid mf-modal-model-grid">
           <ModelSelect
             label="底座兼容"
@@ -524,14 +531,6 @@ export default function AdminWeKnoraModelsPage() {
             type="embedding"
             models={models}
             onChange={(embedding) => setKbDraft({ ...kbDraft, embedding })}
-          />
-          <ModelSelect
-            label="重排"
-            value={kbDraft.rerank}
-            type="rerank"
-            models={models}
-            optional
-            onChange={(rerank) => setKbDraft({ ...kbDraft, rerank })}
           />
           <ModelSelect
             label="多模态"
