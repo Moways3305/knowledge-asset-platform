@@ -45,6 +45,7 @@ export function BulkSelectionRail({
   allMatchingSelected,
   matchingPending = false,
   idleLabel,
+  compactActions = idleLabel !== undefined,
   busy,
   onSelectAllMatching,
   onClear,
@@ -56,6 +57,7 @@ export function BulkSelectionRail({
   allMatchingSelected: boolean;
   matchingPending?: boolean;
   idleLabel?: string;
+  compactActions?: boolean;
   busy?: boolean;
   onSelectAllMatching?: () => void;
   onClear: () => void;
@@ -66,7 +68,7 @@ export function BulkSelectionRail({
     () => Boolean(window.matchMedia?.(compactQuery).matches),
     () => false,
   );
-  const compact = narrow && idleLabel !== undefined;
+  const compact = narrow && compactActions;
   const actions = Children.toArray(children);
   const selectionControls = (
     <>
@@ -86,7 +88,7 @@ export function BulkSelectionRail({
     : `已选择本页 ${pageSelectedCount} 项`;
   return (
     <div
-      className={`bulk-selection-rail${idleLabel !== undefined ? " has-toolbar-slot" : ""}${selectedCount ? " has-selection" : " is-idle"}`}
+      className={`bulk-selection-rail${compactActions ? " has-toolbar-slot" : ""}${selectedCount ? " has-selection" : " is-idle"}`}
       role={selectedCount ? "region" : undefined}
       aria-label={selectedCount ? "批量操作" : undefined}
     >

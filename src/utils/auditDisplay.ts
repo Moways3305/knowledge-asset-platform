@@ -58,6 +58,8 @@ const ACTION_LABELS: Record<string, string> = {
   "access.original_requested": "申请原文访问",
   "access.original_approved": "批准原文访问",
   "access.original_rejected": "拒绝原文访问",
+  "access.original_cancelled": "结束原文访问申请",
+  "access.original_reminded": "催办原文访问申请",
   "access.original_grant_revoked": "撤销原文授权",
   // 个人知识 / 审核
   "personal.asset_confirmed": "确认个人知识资产",

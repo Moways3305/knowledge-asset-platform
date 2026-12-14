@@ -784,7 +784,7 @@ describe("KnowledgeListPage reference implementation", () => {
     fireEvent.click(await screen.findByRole("button", { name: /03 交付成果/ }));
     fireEvent.change(screen.getByLabelText("资产状态"), { target: { value: "needs_update" } });
     fireEvent.change(screen.getByLabelText("保密等级"), { target: { value: "L3" } });
-    fireEvent.click(screen.getByRole("checkbox", { name: "包含归档" }));
+    expect(screen.queryByRole("checkbox", { name: "包含归档" })).not.toBeInTheDocument();
 
     await waitFor(() =>
       expect(fetchKnowledgePage).toHaveBeenLastCalledWith({
@@ -798,7 +798,7 @@ describe("KnowledgeListPage reference implementation", () => {
         directoryKey: "project.deliverables",
         sortBy: "updated_at",
         sortDirection: "desc",
-        includeArchived: true,
+        includeArchived: false,
       }),
     );
 
@@ -829,8 +829,8 @@ describe("KnowledgeListPage reference implementation", () => {
     fireEvent.click(toggle);
     fireEvent.change(screen.getByLabelText("资产状态"), { target: { value: "needs_update" } });
     fireEvent.change(screen.getByLabelText("保密等级"), { target: { value: "L3" } });
-    fireEvent.click(screen.getByRole("checkbox", { name: "包含归档" }));
-    fireEvent.click(screen.getByRole("button", { name: /^筛选 \(3\)$/ }));
+    expect(screen.queryByRole("checkbox", { name: "包含归档" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /^筛选 \(2\)$/ }));
     expect(toggle).toHaveAttribute("aria-expanded", "false");
 
     fireEvent.change(screen.getByLabelText("关键词"), { target: { value: "供应链" } });
@@ -843,15 +843,15 @@ describe("KnowledgeListPage reference implementation", () => {
           directoryKey: "company.methodology",
           assetStatus: "needs_update",
           confidentialityLevel: "L3",
-          includeArchived: true,
+          includeArchived: false,
         }),
       ),
     );
-    expect(screen.getByLabelText("当前生效范围与筛选")).toHaveTextContent("包含归档");
+    expect(screen.getByLabelText("当前生效范围与筛选")).toHaveTextContent("保密：L3");
     fireEvent.click(toggle);
     expect(screen.getByLabelText("资产状态")).toHaveValue("needs_update");
     expect(screen.getByLabelText("保密等级")).toHaveValue("L3");
-    expect(screen.getByRole("checkbox", { name: "包含归档" })).toBeChecked();
+    expect(screen.queryByRole("checkbox", { name: "包含归档" })).toBeNull();
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: /^重置$/ }));
     });

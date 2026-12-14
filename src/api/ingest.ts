@@ -315,10 +315,16 @@ export async function bulkConfirmIngest(input: {
 
 // Admin 入库运营列表（仅安全运营元数据；admin / 治理角色，普通业务用户 403）。
 export async function fetchAdminIngest(
-  params: { failureWindow?: LogWindow; offset?: number; limit?: number } = {},
+  params: {
+    failuresOnly?: boolean;
+    failureWindow?: LogWindow;
+    offset?: number;
+    limit?: number;
+  } = {},
   signal?: AbortSignal,
 ): Promise<AdminIngestListResponseDTO> {
   const qs = new URLSearchParams();
+  if (params.failuresOnly) qs.set("failures_only", "true");
   if (params.failureWindow) qs.set("failure_window", params.failureWindow);
   if (params.offset !== undefined) qs.set("offset", String(params.offset));
   if (params.limit !== undefined) qs.set("limit", String(params.limit));

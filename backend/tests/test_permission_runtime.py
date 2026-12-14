@@ -18,6 +18,7 @@ from app.models.permission_rule import PermissionRule
 from app.schemas.permission import AccessLayer
 from app.seed.dev_seed import (
     KA_COMPANY_L2,
+    KA_COMPANY_L4,
     KA_PROJECT_ALPHA,
     KA_PROJECT_ALPHA_L5,
     KA_PROJECT_BETA_L3,
@@ -409,6 +410,7 @@ async def test_celery_task_wrapper_returns_safe_stats(db_session):
 async def test_direct_company_access_closes_obsolete_request_without_grant(db_session):
     await _set_numeric(db_session, TIMEOUT, value_number=1, enabled=True)
     req = await _make_pending(db_session, KA_COMPANY_L2, USER_CONSULTANT, age_hours=5)
+    restricted = await _make_pending(db_session, KA_COMPANY_L4, USER_CONSULTANT, age_hours=6)
     owner = await _ctx(db_session, USER_CONSULTANT)
     boss = await _ctx(db_session, USER_BOSS)
     assert (await original_access.list_requests(db_session, owner, box="mine")).items[
@@ -422,5 +424,8 @@ async def test_direct_company_access_closes_obsolete_request_without_grant(db_se
         db_session, trace_id="test-obsolete"
     )
     await db_session.refresh(req)
-    assert stats["not_required"] == 1 and req.status == "cancelled"
+    await db_session.refresh(restricted)
+    assert stats["not_required"] == 2 and req.status == restricted.status == "cancelled"
+    assert stats["approved"] == 0
+    assert not await original_access.has_active_grant(db_session, USER_CONSULTANT, KA_COMPANY_L4)
     assert not await original_access.has_active_grant(db_session, USER_CONSULTANT, KA_COMPANY_L2)

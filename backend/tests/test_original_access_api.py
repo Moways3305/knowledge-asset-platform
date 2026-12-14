@@ -495,6 +495,17 @@ async def test_requester_can_remind_and_withdraw_but_cannot_self_review(client, 
             await client.post(f"{path}/{action}", headers=_hdr(USER_CONSULTANT))
         ).status_code == 404
     assert (await client.post(f"{path}/remind", headers=_hdr(USER_BOSS))).status_code == 200
+    from app.models.outbox import DomainEventOutbox
+
+    assert (await client.post(f"{path}/remind", headers=_hdr(USER_BOSS))).status_code == 200
+    assert (
+        await db_session.scalar(
+            select(func.count())
+            .select_from(DomainEventOutbox)
+            .where(DomainEventOutbox.idempotency_key.like(f"original-access-reminder:{rid}:%"))
+        )
+        == 1
+    )
     assert (await client.post(f"{path}/withdraw", headers=_hdr(USER_BOSS))).json()[
         "status"
     ] == "cancelled"

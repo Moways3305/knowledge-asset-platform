@@ -1,7 +1,7 @@
 import type { AssetStatus, ConfidentialityLevel, KnowledgePageVM } from "../../../types/knowledge";
 export const PAGE_SIZE = 20;
 
-export const ASSET_STATUSES: AssetStatus[] = ["active", "needs_update", "deprecated", "archived"];
+export const ASSET_STATUSES: AssetStatus[] = ["active", "needs_update"];
 
 export const CONFIDENTIALITY_LEVELS: ConfidentialityLevel[] = ["L1", "L2", "L3", "L4", "L5"];
 

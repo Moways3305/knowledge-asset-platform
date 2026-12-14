@@ -416,7 +416,14 @@ async def test_project_catalog_survives_ai_ceiling_while_content_stays_empty(cli
         f"/api/v1/agent-gateway/projects/{PROJECT_BETA}/knowledge", headers=_bearer()
     )
     assert knowledge.status_code == 200
-    assert knowledge.json() == {"items": [], "total": 0}
+    assert knowledge.json() == {
+        "items": [],
+        "total": 0,
+        "limit": 30,
+        "offset": 0,
+        "has_more": False,
+        "next_offset": None,
+    }
     brief = await client.get(
         f"/api/v1/agent-gateway/projects/{PROJECT_BETA}/brief", headers=_bearer()
     )
@@ -471,7 +478,14 @@ async def test_l5_only_non_member_project_keeps_catalog_but_content_is_neutral_e
         f"/api/v1/agent-gateway/projects/{PROJECT_BETA}/knowledge", headers=_bearer()
     )
     assert knowledge.status_code == 200
-    assert knowledge.json() == {"items": [], "total": 0}
+    assert knowledge.json() == {
+        "items": [],
+        "total": 0,
+        "limit": 30,
+        "offset": 0,
+        "has_more": False,
+        "next_offset": None,
+    }
     brief = await client.get(
         f"/api/v1/agent-gateway/projects/{PROJECT_BETA}/brief", headers=_bearer()
     )

@@ -51,7 +51,7 @@ export function useKnowledgeList() {
   const assetStatus = queryChoice<AssetStatus | "">(
     searchParams,
     "asset_status",
-    ["", "active", "needs_update", "deprecated", "archived"],
+    ["", "active", "needs_update"],
     "",
   );
   const confidentialityLevel = queryChoice<ConfidentialityLevel | "">(
@@ -60,11 +60,11 @@ export function useKnowledgeList() {
     ["", "L1", "L2", "L3", "L4", "L5"],
     "",
   );
-  const includeArchived = searchParams.get("archived") === "1";
+
   const setAssetStatus = (value: AssetStatus | "") => updateQuery({ asset_status: value });
   const setConfidentialityLevel = (value: ConfidentialityLevel | "") =>
     updateQuery({ confidentiality: value });
-  const setIncludeArchived = (value: boolean) => updateQuery({ archived: value });
+
   const [directory, setDirectory] = useState<KnowledgeDirectoryDTO | null>(null);
   const [directoryItems, setDirectoryItems] = useState<KnowledgeDirectoryDTO[]>([]);
   const [projectCatalog, setProjectCatalog] = useState<KnowledgeLibraryProjectDTO[]>([]);
@@ -193,7 +193,7 @@ export function useKnowledgeList() {
   if (keyword) returnQuery.set("keyword", keyword);
   if (assetStatus) returnQuery.set("asset_status", assetStatus);
   if (confidentialityLevel) returnQuery.set("confidentiality", confidentialityLevel);
-  if (includeArchived) returnQuery.set("archived", "1");
+
   if (page > 1) returnQuery.set("page", String(page));
   if (globalSearchMode) returnQuery.set("search", "global");
   if (contentSearch) returnQuery.set("query_mode", "content");
@@ -308,7 +308,6 @@ export function useKnowledgeList() {
     directory?.directory_key,
     directory?.project_id,
     globalSearchMode,
-    includeArchived,
     contentSearch,
     invalidateSemanticSearch,
   ]);
@@ -328,7 +327,7 @@ export function useKnowledgeList() {
           scope: scope || "all",
           intent: "search",
           filters: {
-            include_archived: includeArchived,
+            include_archived: false,
             directory_key: globalSearchMode ? undefined : directory?.directory_key,
             project_id: globalSearchMode ? undefined : directory?.project_id,
           },
@@ -377,7 +376,7 @@ export function useKnowledgeList() {
       pageSize: PAGE_SIZE,
       sortBy: "updated_at",
       sortDirection: "desc",
-      includeArchived,
+      includeArchived: false,
     };
     if (keyword) params.keyword = keyword;
     params.scope = directory.scope;
@@ -413,7 +412,6 @@ export function useKnowledgeList() {
     assetStatus,
     canLoadBusinessKnowledge,
     confidentialityLevel,
-    includeArchived,
     keyword,
     page,
     retryKey,
@@ -585,11 +583,8 @@ export function useKnowledgeList() {
     updateQuery({ keyword: null });
   };
 
-  const hasActiveFilters = Boolean(
-    keyword || assetStatus || confidentialityLevel || includeArchived || false,
-  );
-  const advancedFilterCount =
-    Number(Boolean(assetStatus)) + Number(Boolean(confidentialityLevel)) + Number(includeArchived);
+  const hasActiveFilters = Boolean(keyword || assetStatus || confidentialityLevel);
+  const advancedFilterCount = Number(Boolean(assetStatus)) + Number(Boolean(confidentialityLevel));
 
   const columns = useMemo<Column<KnowledgeCardVM>[]>(
     () => [
@@ -808,8 +803,6 @@ export function useKnowledgeList() {
     semanticQuery,
     setSemanticQuery,
     semanticBusy,
-    includeArchived,
-    setIncludeArchived,
     semanticError,
     semanticResult,
     detailState,

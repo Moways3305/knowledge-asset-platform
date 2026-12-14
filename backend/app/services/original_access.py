@@ -557,13 +557,14 @@ async def _request_views(
     # Resolve identities and grant history once for this page of authorized rows.
     user_ids = {uid for r in rows for uid in (r.requester_user_id, r.reviewer_user_id) if uid}
     names = await _name_map(session, user_ids)
-    grants = {}
+    grants: dict[uuid.UUID, AccessGrant] = {}
     for grant in await session.scalars(
         select(AccessGrant)
         .where(AccessGrant.source_request_id.in_([r.id for r in rows]))
         .order_by(AccessGrant.created_at.desc(), AccessGrant.id.desc())
     ):
-        grants.setdefault(grant.source_request_id, grant)
+        if grant.source_request_id is not None:
+            grants.setdefault(grant.source_request_id, grant)
     pending = {r.requester_user_id for r in rows if r.status == "pending"}
     contexts = {caller.user_id: caller}
     if others := pending - {caller.user_id}:
@@ -607,9 +608,11 @@ async def _request_views(
         item.can_remind = mine
         role = "项目经理、教练或治理人员" if asset.project_id else "公司治理人员"
         item.waiting_hint = f"等待{role}审批"
-        if hours and asset.confidentiality_level in _L1_L2_LEVELS:
-            item.timeout_at = _as_aware(r.created_at) + timedelta(hours=hours)
-            if now >= item.timeout_at:
+        created_at = _as_aware(r.created_at)
+        if hours and created_at and asset.confidentiality_level in _L1_L2_LEVELS:
+            timeout_at = created_at + timedelta(hours=hours)
+            item.timeout_at = timeout_at
+            if now >= timeout_at:
                 item.waiting_hint = f"已超过自动审批时限，仍待{role}处理，请核查扫描记录"
         else:
             item.waiting_hint = f"需{role}人工审批"
@@ -1124,8 +1127,12 @@ async def _auto_approve_one(
     ).scalar_one_or_none()
     if asset is None or asset.asset_status != AssetStatus.active.value:
         return "skipped_invalid"
-    # 机密资产除外：仅 L1/L2 自动审批，L3/L4/L5 一律跳过。
-    if asset.confidentiality_level not in _L1_L2_LEVELS:
+    # A historical company request may already have become unnecessary, including L3/L4.
+    # Only L1/L2 ever enter the grant-creation branch below.
+    confidential = asset.confidentiality_level not in _L1_L2_LEVELS
+    if confidential and (
+        asset.scope != "company" or asset.confidentiality_level not in {"L3", "L4"}
+    ):
         return "skipped_confidential"
     ctx = await _load_requester_ctx(session, req.requester_user_id, nonblocking=nonblocking)
     if ctx is None or not ctx.is_active or not ctx.is_business_user:
@@ -1147,7 +1154,11 @@ async def _auto_approve_one(
             after={"status": req.status},
             extra={"auto": True, "reason": "already_accessible"},
         )
+        if commit:
+            await session.commit()
         return "not_required"
+    if confidential:
+        return "skipped_confidential"
     # 仅当「授予 grant 后能正常拿到 original」才自动审批——天然排除 L5 / 他人 personal /
     # inactive 资产等硬边界（这些 grant 也放大不了）。
     if not decide(ctx, asset, AccessLayer.original, has_original_grant=True, policy=policy).allowed:

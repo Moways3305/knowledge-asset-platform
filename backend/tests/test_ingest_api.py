@@ -121,6 +121,9 @@ async def test_failed_ingest_archive_uses_last_update(client, db_session, monkey
 
     recent = await query(failure_window="recent")
     assert {item["id"] for item in recent["items"]} & set(ids) == {ids[0], ids[1], ids[4]}
+    page = await query(failure_window="recent", failures_only=True, limit=1)
+    assert page["status_counts"] == {"failed": 2, "pending_confirmation": 1}
+    assert page["total"] == 2 and [row["id"] for row in page["items"]] == ids[:1]
     first = await query(failure_window="archived", limit=1, offset=0)
     second = await query(failure_window="archived", limit=1, offset=1)
     assert first["total"] == second["total"] == 2

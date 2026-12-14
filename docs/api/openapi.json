@@ -601,6 +601,20 @@
             "title": "Items",
             "type": "array"
           },
+          "status_counts": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Counts"
+          },
           "total": {
             "title": "Total",
             "type": "integer"
@@ -25883,6 +25897,18 @@
       "get": {
         "operationId": "list_admin_ingest_api_v1_admin_ingest_get",
         "parameters": [
+          {
+            "description": "按页只返回失败记录，同时提供当前窗口的各状态统计",
+            "in": "query",
+            "name": "failures_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "按页只返回失败记录，同时提供当前窗口的各状态统计",
+              "title": "Failures Only",
+              "type": "boolean"
+            }
+          },
           {
             "description": "recent 包含全部非失败任务及近 7 天更新的失败任务。archived 仅包含超过 7 天的失败任务。",
             "in": "query",

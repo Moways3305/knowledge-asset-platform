@@ -24,7 +24,7 @@ export function IngestRuntimeDiagnosis({ controller }: { controller: AdminIngest
     foundationUpdatedAt,
     handleDetectInterruptions,
     ingestState,
-    ingestItems,
+
     ingestCounts,
     failedIngestItems,
     timeoutRecovery,
@@ -179,7 +179,9 @@ export function IngestRuntimeDiagnosis({ controller }: { controller: AdminIngest
         <div className="ao84-subhead">
           <FileSearch size={16} aria-hidden="true" />
           <strong>入库运行概览</strong>
-          {ingestState === "ready" && <span>共 {ingestItems.length} 项</span>}
+          {ingestState === "ready" && (
+            <span>共 {Array.from(ingestCounts.values()).reduce((n, v) => n + v, 0)} 项</span>
+          )}
         </div>
         {ingestState === "loading" ? (
           <p>正在读取入库队列…</p>
@@ -195,7 +197,12 @@ export function IngestRuntimeDiagnosis({ controller }: { controller: AdminIngest
             ))}
           </div>
         )}
-        {ingestState === "ready" && <IngestFailureLog recent={failedIngestItems} />}
+        {ingestState === "ready" && (
+          <IngestFailureLog
+            recent={failedIngestItems}
+            recentTotal={ingestCounts.get("failed") ?? 0}
+          />
+        )}
         <details className="ingest-disclosure">
           <summary>历史处理超时恢复</summary>
           <div className="ao84-subhead">

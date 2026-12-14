@@ -1191,6 +1191,9 @@ async def refresh_parse(
 @router.get("/admin/ingest", response_model=AdminIngestListResponse)
 async def list_admin_ingest(
     request: Request,
+    failures_only: bool = Query(
+        default=False, description="按页只返回失败记录，同时提供当前窗口的各状态统计"
+    ),
     failure_window: LogWindow | None = Query(
         default=None,
         description="recent 包含全部非失败任务及近 7 天更新的失败任务。archived 仅包含超过 7 天的失败任务。",
@@ -1204,6 +1207,7 @@ async def list_admin_ingest(
         session,
         caller,
         trace_id=get_trace_id(request),
+        failures_only=failures_only,
         failure_window=failure_window,
         offset=offset,
         limit=limit,

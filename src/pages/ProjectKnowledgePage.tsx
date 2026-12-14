@@ -52,7 +52,7 @@ import "./ProjectKnowledgePage.css";
 
 const PAGE_SIZE = 20;
 const SAFE_FALLBACK = "信息待确认";
-const ASSET_STATUSES: AssetStatus[] = ["active", "needs_update", "deprecated", "archived"];
+const ASSET_STATUSES: AssetStatus[] = ["active", "needs_update"];
 const CONFIDENTIALITY_LEVELS: ConfidentialityLevel[] = ["L1", "L2", "L3", "L4", "L5"];
 
 const confidentialityLabels: Record<ConfidentialityLevel, string> = {
@@ -116,7 +116,7 @@ function ProjectKnowledgeWorkspace({
   const assetStatus = queryChoice<AssetStatus | "">(
     query,
     "asset_status",
-    ["", "active", "needs_update", "deprecated", "archived"],
+    ["", "active", "needs_update"],
     "",
   );
   const confidentialityLevel = queryChoice<ConfidentialityLevel | "">(
@@ -139,7 +139,7 @@ function ProjectKnowledgeWorkspace({
     ["asc", "desc"],
     "desc",
   );
-  const includeArchived = query.get("archived") === "1";
+
   const page = queryPage(query);
   const setPage = (value: number) =>
     updateQuery({ page: value > 1 ? value : null }, { resetPage: false });
@@ -195,7 +195,7 @@ function ProjectKnowledgeWorkspace({
       pageSize: PAGE_SIZE,
       sortBy,
       sortDirection,
-      includeArchived,
+      includeArchived: false,
     };
     if (keyword) params.keyword = keyword;
     if (assetStatus) params.assetStatus = assetStatus;
@@ -234,7 +234,6 @@ function ProjectKnowledgeWorkspace({
   }, [
     assetStatus,
     confidentialityLevel,
-    includeArchived,
     keyword,
     listRetryKey,
     page,
@@ -258,7 +257,6 @@ function ProjectKnowledgeWorkspace({
     confidentialityLevel,
     updatedFrom,
     updatedTo,
-    includeArchived,
     sortBy !== "updated_at",
     sortDirection !== "desc",
   ].filter(Boolean).length;
@@ -268,7 +266,6 @@ function ProjectKnowledgeWorkspace({
     confidentialityLevel ||
     updatedFrom ||
     updatedTo ||
-    includeArchived ||
     sortBy !== "updated_at" ||
     sortDirection !== "desc",
   );
@@ -350,7 +347,7 @@ function ProjectKnowledgeWorkspace({
           updatedTo: updatedTo || undefined,
           sortBy,
           sortDirection,
-          includeArchived,
+          includeArchived: false,
         });
         collected.push(...next.items.filter((asset) => canSelectAsset(asset, project.projectRole)));
         hasMore = next.hasNext;
@@ -824,17 +821,7 @@ function ProjectKnowledgeWorkspace({
                       <option value="asc">升序</option>
                     </select>
                   </label>
-                  <label className="pk-archive-toggle" htmlFor="pk-filter-include-archived">
-                    <input
-                      id="pk-filter-include-archived"
-                      type="checkbox"
-                      checked={includeArchived}
-                      onChange={(event) => {
-                        updateQuery({ archived: event.target.checked });
-                      }}
-                    />
-                    <span>包含归档</span>
-                  </label>
+
                   <button
                     className="product-button is-ghost is-small"
                     type="button"
@@ -872,7 +859,7 @@ function ProjectKnowledgeWorkspace({
                   </div>
                 )}
                 <BulkSelectionRail
-                  idleLabel={`本页 ${result.items.length} 份资料`}
+                  compactActions
                   selectedCount={selectedAssets.length}
                   pageSelectedCount={selectedPageAssets.length}
                   matchingCount={matchingSelectableAssets?.length ?? selectedPageAssets.length}

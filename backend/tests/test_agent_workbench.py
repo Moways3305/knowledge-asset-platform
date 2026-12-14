@@ -200,7 +200,16 @@ async def test_summary_owner_personal_ok(client, db_session):
     assert r.status_code == 200
 
 
-async def test_self_service_l3_personal_list_detail_and_content_follow_owner(client, db_session):
+async def test_self_service_l3_personal_list_detail_and_content_follow_owner(
+    client, db_session, monkeypatch
+):
+    import hashlib
+    from unittest.mock import Mock
+
+    from app.services import source_content
+
+    extract = Mock(wraps=source_content.extract_text)
+    monkeypatch.setattr(source_content, "extract_text", extract)
     asset = await db_session.get(KnowledgeAsset, KA_PERSONAL)
     asset.confidentiality_level = "L3"
     asset.ai_access_level = "A4"
@@ -211,6 +220,7 @@ async def test_self_service_l3_personal_list_detail_and_content_follow_owner(cli
         IngestTask(
             source="path_b_upload",
             source_file_ref=source_ref,
+            source_file_hash=hashlib.sha256("个人原文内容仅本人可见".encode()).hexdigest(),
             source_file_name="personal.txt",
             source_file_mime_type="text/plain",
             status="completed",
@@ -272,6 +282,12 @@ async def test_self_service_l3_personal_list_detail_and_content_follow_owner(cli
     )
     assert second.status_code == 200
     assert second.json()["content"] == "容仅本人可见"
+    assert extract.call_count == 1
+    client._kap_storage.resolve_path(source_ref).unlink()
+    gone = await client.get(
+        f"/api/v1/agent-gateway/knowledge/{KA_PERSONAL}/content", headers=_bearer()
+    )
+    assert not gone.json()["content_available"]
 
     audits = (
         (
@@ -282,7 +298,7 @@ async def test_self_service_l3_personal_list_detail_and_content_follow_owner(cli
         .scalars()
         .all()
     )
-    assert len(audits) == 2
+    assert len(audits) == 3
     audit_blob = str([event.extra for event in audits])
     assert "个人原文" not in audit_blob
     assert "returned_chars" in audit_blob
@@ -842,3 +858,107 @@ async def test_connector_reports_expired_grant_separately_from_approval(client, 
     entry = (await client.get(OAR, headers=_bearer())).json()["items"][0]
     assert entry["status"] == "approved" and entry["grant_status"] == "expired"
     assert entry["expires_at"] and entry["can_view_original"] is False
+
+
+async def test_paging_crosses_default_project_review_and_request_caps(client, db_session):
+    from app.db.utils import utc_now
+    from app.models.review import ReviewTask
+
+    stamp = utc_now()
+    for i in range(31):
+        asset_id = uuid.uuid4()
+        db_session.add(
+            KnowledgeAsset(
+                id=asset_id,
+                title=f"报告{i}",
+                scope="project",
+                zone="asset",
+                asset_type="document",
+                project_id=PROJECT_ALPHA,
+                owner_user_id=USER_CONSULTANT,
+                confidentiality_level="L2",
+                asset_status="active",
+                updated_at=stamp,
+            )
+        )
+        await db_session.flush()
+        if i < 21:
+            db_session.add(
+                ReviewTask(
+                    review_type="material_to_asset",
+                    trigger_source="internal_sharing",
+                    target_asset_id=asset_id,
+                    target_project_id=PROJECT_ALPHA,
+                    target_scope="project",
+                    status="pending_reviewer",
+                    reviewer_user_id=USER_PROJECT_MANAGER,
+                    submitted_by=USER_CONSULTANT,
+                    created_at=stamp,
+                )
+            )
+            db_session.add(
+                OriginalAccessRequest(
+                    asset_id=asset_id,
+                    requester_user_id=USER_PROJECT_MANAGER,
+                    project_id=PROJECT_ALPHA,
+                    requested_access_layer="original",
+                    status="rejected",
+                    created_at=stamp,
+                )
+            )
+    await _insert_rule(db_session, bound_user_id=USER_PROJECT_MANAGER, self_service=True)
+    for path, key, cap in [
+        (f"{PROJECTS}/projects/{PROJECT_ALPHA}/knowledge", "asset_id", 30),
+        (REVIEWS, "review_id", 20),
+        (OAR, "request_id", 20),
+    ]:
+        first = (await client.get(path, headers=_bearer())).json()
+        assert first["has_more"] and first["next_offset"] == cap and len(first["items"]) == cap
+        second = (await client.get(path, params={"offset": cap}, headers=_bearer())).json()
+        assert not second["has_more"] and second["next_offset"] is None
+        assert (
+            len({item[key] for item in first["items"] + second["items"]})
+            == first["total"]
+            == second["total"]
+        )
+
+
+async def test_actual_publication_interrupts_connector_continuation(client, db_session):
+    asset = await db_session.get(KnowledgeAsset, KA_PERSONAL)
+    old = await db_session.get(KnowledgeAssetVersion, asset.current_version_id)
+
+    def add_source(version, text):
+        db_session.add(
+            IngestTask(
+                source="path_b_upload",
+                source_file_name="data.txt",
+                source_file_mime_type="text/plain",
+                source_file_ref=client._kap_storage.save(text.encode(), original_name="data.txt"),
+                status="completed",
+                result_asset_id=asset.id,
+                result_version_id=version.id,
+                created_by=USER_CONSULTANT,
+            )
+        )
+
+    add_source(old, "AAAA1111")
+    await _insert_rule(db_session, self_service=True)
+    path = f"{PROJECTS}/knowledge/{KA_PERSONAL}/content"
+    first = (await client.get(path, headers=_bearer(), params={"max_chars": 4})).json()
+    assert first["content"] == "AAAA"
+    old.version_status = "superseded"
+    new = KnowledgeAssetVersion(
+        asset_id=asset.id, version_no="v2", version_status="active", created_by=USER_CONSULTANT
+    )
+    db_session.add(new)
+    await db_session.flush()
+    asset.current_version_id = new.id
+    add_source(new, "BBBB2222")
+    await db_session.commit()
+    stale = await client.get(
+        path,
+        headers=_bearer(),
+        params={"version_id": first["version_id"], "offset": first["next_offset"]},
+    )
+    assert stale.status_code == 409
+    assert (await client.get(path, headers=_bearer())).json()["content"] == "BBBB2222"

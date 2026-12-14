@@ -442,9 +442,13 @@ export default function OriginalAccessPage() {
               <span className="gw-muted">
                 {item.reviewer_name?.trim()
                   ? `${item.reviewer_name} · ${formatBeijingTime(item.reviewed_at)}`
-                  : item.status === "pending"
-                    ? item.waiting_hint || "等待审批"
-                    : "未提供审批人"}
+                  : item.status === "not_required"
+                    ? "当前权限已满足"
+                    : item.status === "cancelled"
+                      ? "申请已结束"
+                      : item.status === "pending"
+                        ? item.waiting_hint || "等待审批"
+                        : "未提供审批人"}
               </span>
               {item.status === "not_required" && <small>{item.waiting_hint}</small>}
               {ownActions(item)}

@@ -20,14 +20,14 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.errors import denied as _denied  # noqa: F401
 from app.db.utils import utc_now
 from app.models.identity import Project
-from app.models.knowledge import KnowledgeAsset, KnowledgeAssetVersion
+from app.models.knowledge import KnowledgeAsset, KnowledgeAssetTag, KnowledgeAssetVersion
 from app.schemas.agent_workbench import (
     AgentWorkbenchTodoItem,
     WorkbenchKnowledgeCard,
@@ -63,7 +63,7 @@ from app.services import ingest as ingest_service
 from app.services import knowledge as knowledge_service
 from app.services import original_access as original_access_service
 from app.services import review as review_service
-from app.services.permission import decide
+from app.services.permission import decide, discovery_filter
 from app.services.permission_rules import load_access_policy
 from app.services.source_content import extract_current_version_text
 from app.services.storage import LocalFileStorage
@@ -144,6 +144,27 @@ def _active_asset_stmt():
         .options(selectinload(KnowledgeAsset.tags), selectinload(KnowledgeAsset.summaries))
         .where(KnowledgeAsset.asset_status.notin_(_INACTIVE_STATUSES))
     )
+
+
+def _visible_query(stmt, caller, rule, tags=None):
+    stmt = stmt.where(discovery_filter(caller), gateway.asset_ceiling_filter(rule))
+    for name in sorted({t.strip() for t in tags or [] if t.strip()}):
+        stmt = stmt.where(KnowledgeAsset.tags.any(KnowledgeAssetTag.tag_name == name))
+    return stmt
+
+
+async def _card_page(session, caller, rule, stmt, offset, limit, tags=None):
+    stmt = _visible_query(stmt, caller, rule, tags)
+    total = await session.scalar(stmt.with_only_columns(func.count(KnowledgeAsset.id)))
+    assets = list(
+        await session.scalars(
+            stmt.order_by(KnowledgeAsset.updated_at.desc(), KnowledgeAsset.id.desc())
+            .offset(offset)
+            .limit(limit)
+        )
+    )
+    cards = await _visible_cards(session, caller, rule, assets, await load_access_policy(session))
+    return cards, total or 0
 
 
 def _to_card(
@@ -408,10 +429,8 @@ async def list_recent_knowledge(
         stmt = stmt.where(KnowledgeAsset.scope == scope)
     if project_id is not None:
         stmt = stmt.where(KnowledgeAsset.project_id == project_id)
-    assets = list((await session.execute(stmt)).scalars().all())
-    policy = await load_access_policy(session)
-    cards = await _visible_cards(session, caller, rule, assets, policy)
-    return WorkbenchKnowledgeListResponse(items=cards[:lim], total=len(cards))
+    cards, total = await _card_page(session, caller, rule, stmt, 0, lim)
+    return WorkbenchKnowledgeListResponse(items=cards, total=total)
 
 
 async def list_accessible_knowledge(
@@ -446,13 +465,7 @@ async def list_accessible_knowledge(
         stmt = stmt.where(KnowledgeAsset.updated_at >= updated_from)
     if updated_to:
         stmt = stmt.where(KnowledgeAsset.updated_at <= updated_to)
-    assets = list((await session.execute(stmt)).scalars().all())
-    if tags:
-        wanted = {tag.strip() for tag in tags if tag.strip()}
-        assets = [a for a in assets if wanted.issubset({t.tag_name for t in a.tags})]
-    policy = await load_access_policy(session)
-    cards = await _visible_cards(session, caller, rule, assets, policy)
-    page = cards[safe_offset : safe_offset + safe_limit]
+    page, total = await _card_page(session, caller, rule, stmt, safe_offset, safe_limit, tags)
     await _audit_agent_read(
         session,
         caller,
@@ -467,7 +480,7 @@ async def list_accessible_knowledge(
     )
     return WorkbenchKnowledgePageResponse(
         items=page,
-        **_page_info(safe_offset, safe_limit, len(cards)),
+        **_page_info(safe_offset, safe_limit, total),
     )
 
 
@@ -484,19 +497,14 @@ async def list_visible_tags(
     stmt = _active_asset_stmt()
     if scope not in (None, "all"):
         stmt = stmt.where(KnowledgeAsset.scope == scope)
-    assets = list((await session.execute(stmt)).scalars().all())
-    policy = await load_access_policy(session)
-    visible = [
-        asset
-        for asset in assets
-        if decide(caller, asset, AccessLayer.discovery, policy=policy).allowed
-        and gateway.asset_within_ceiling(rule, asset)
-    ]
-    counts: dict[str, int] = {}
-    for asset in visible:
-        for tag in asset.tags:
-            counts[tag.tag_name] = counts.get(tag.tag_name, 0) + 1
-    items = [WorkbenchTagItem(name=name, count=count) for name, count in sorted(counts.items())]
+    ids = _visible_query(stmt, caller, rule).with_only_columns(KnowledgeAsset.id)
+    rows = await session.execute(
+        select(KnowledgeAssetTag.tag_name, func.count(KnowledgeAssetTag.id))
+        .where(KnowledgeAssetTag.asset_id.in_(ids))
+        .group_by(KnowledgeAssetTag.tag_name)
+        .order_by(KnowledgeAssetTag.tag_name)
+    )
+    items = [WorkbenchTagItem(name=name, count=count) for name, count in rows]
     await _audit_agent_read(
         session,
         caller,
@@ -697,16 +705,8 @@ async def list_project_knowledge(
     )
     if phase:
         stmt = stmt.where(KnowledgeAsset.lifecycle_phase_key == phase)
-    assets = list((await session.execute(stmt)).scalars().all())
-    if tags:
-        wanted = {tag.strip() for tag in tags if tag.strip()}
-        assets = [a for a in assets if wanted.issubset({t.tag_name for t in a.tags})]
-
-    policy = await load_access_policy(session)
-    cards = await _visible_cards(session, caller, rule, assets, policy)
-    return WorkbenchKnowledgePageResponse(
-        items=cards[offset : offset + lim], **_page_info(offset, lim, len(cards))
-    )
+    cards, total = await _card_page(session, caller, rule, stmt, offset, lim, tags)
+    return WorkbenchKnowledgePageResponse(items=cards, **_page_info(offset, lim, total))
 
 
 # ---------------------------------------------------------------------------
@@ -731,11 +731,15 @@ async def get_project_brief(
         KnowledgeAsset.scope == KnowledgeScope.project.value,
         KnowledgeAsset.project_id == project_id,
     )
-    assets = list((await session.execute(stmt)).scalars().all())
-    policy = await load_access_policy(session)
-    cards = await _visible_cards(session, caller, rule, assets, policy)
     cutoff = utc_now() - timedelta(days=_RECENT_WINDOW_DAYS)
-    recent_count = sum(1 for c in cards if _aware(c.updated_at) >= cutoff)
+    count, recent_count = (
+        await session.execute(
+            _visible_query(stmt, caller, rule).with_only_columns(
+                func.count(KnowledgeAsset.id),
+                func.count(KnowledgeAsset.id).filter(KnowledgeAsset.updated_at >= cutoff),
+            )
+        )
+    ).one()
 
     reviews = await review_service.list_reviews(session, caller)
     pending_reviews = sum(
@@ -756,7 +760,7 @@ async def get_project_brief(
         access_label=discovered.access_label,
         phase=project.lifecycle_phase_key,
         my_role=caller.active_project_roles.get(project_id),
-        knowledge_count=len(cards),
+        knowledge_count=count,
         recent_asset_count=recent_count,
         pending_review_count=pending_reviews,
         pending_original_request_count=pending_oar,
