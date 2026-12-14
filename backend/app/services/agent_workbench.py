@@ -356,7 +356,13 @@ async def list_todos(
             AgentWorkbenchTodoItem(
                 todo_id=f"ingest:{t.id}",
                 type="ingest",
-                title="待确认入库任务",
+                title={
+                    "pending_confirmation": "待核对并确认入库",
+                    "waiting_review": "等待审核",
+                    "processing": "系统处理中",
+                    "failed": "处理失败，请重试" if t.retryable else "处理失败，请查看处理说明",
+                    "rejected": "审核未通过，请修改后重新上传",
+                }.get(t.status, "等待系统处理"),
                 status=t.status,
                 project_id=t.target_project_id,
                 asset_id=None,  # 尚未生成资产
@@ -377,6 +383,7 @@ async def list_todos(
     counts = WorkbenchTodoCounts(
         reviews=len(my_reviews),
         ingest=len(pending_ingest),
+        ingest_to_confirm=sum(t.status == "pending_confirmation" for t in pending_ingest),
         original_access_mine=len(mine),
         original_access_inbox=len(inbox),
     )
@@ -692,8 +699,8 @@ async def list_project_knowledge(
         stmt = stmt.where(KnowledgeAsset.lifecycle_phase_key == phase)
     assets = list((await session.execute(stmt)).scalars().all())
     if tags:
-        wanted = set(tags)
-        assets = [a for a in assets if wanted.intersection({t.tag_name for t in a.tags})]
+        wanted = {tag.strip() for tag in tags if tag.strip()}
+        assets = [a for a in assets if wanted.issubset({t.tag_name for t in a.tags})]
 
     policy = await load_access_policy(session)
     cards = await _visible_cards(session, caller, rule, assets, policy)
@@ -830,6 +837,15 @@ async def list_original_access_requests(
     lim = _clamp(limit, default=20, lo=1, hi=20)
     requests = await _scoped_original_requests(session, caller, rule, box=safe_box)
     conf = await _asset_conf_map(session, {it.asset_id for it in requests[offset : offset + lim]})
+    current = {}
+    if safe_box == "mine" and conf:
+        assets = list(
+            await session.scalars(_active_asset_stmt().where(KnowledgeAsset.id.in_(conf.keys())))
+        )
+        visible = await _visible_cards(
+            session, caller, rule, assets, await load_access_policy(session)
+        )
+        current = {card.asset_id: card.can_view_original for card in visible}
     items = [
         WorkbenchOriginalAccessItem(
             request_id=it.request_id,
@@ -842,7 +858,11 @@ async def list_original_access_requests(
             reason=it.reason,
             created_at=it.created_at,
             reviewed_at=it.reviewed_at,
-            expires_at=None,  # 授权过期时间不在申请视图；不经 MCP 暴露 grant 细节
+            expires_at=it.grant_expires_at,
+            grant_status=it.grant_status,
+            can_view_original=current.get(it.asset_id),
+            waiting_hint=it.waiting_hint,
+            timeout_at=it.timeout_at,
         )
         for it in requests[offset : offset + lim]
     ]

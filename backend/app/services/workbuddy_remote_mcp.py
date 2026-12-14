@@ -99,7 +99,13 @@ _TODO_FIELDS = (
     "asset_title",
     "created_at",
 )
-_TODO_COUNT_FIELDS = ("reviews", "ingest", "original_access_mine", "original_access_inbox")
+_TODO_COUNT_FIELDS = (
+    "reviews",
+    "ingest",
+    "ingest_to_confirm",
+    "original_access_mine",
+    "original_access_inbox",
+)
 _KNOWLEDGE_CARD_FIELDS = (
     "asset_id",
     "title",
@@ -179,6 +185,10 @@ _ORIGINAL_ACCESS_FIELDS = (
     "created_at",
     "reviewed_at",
     "expires_at",
+    "grant_status",
+    "can_view_original",
+    "waiting_hint",
+    "timeout_at",
 )
 
 

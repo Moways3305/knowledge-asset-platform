@@ -184,7 +184,9 @@ async def resolve(
                 and caller.active_project_roles.get(asset.project_id)
                 in {ProjectRole.project_manager.value, ProjectRole.coach.value}
             )
-            if not governance and not project_approver:
+            if request.requester_user_id == caller.user_id or (
+                not governance and not project_approver
+            ):
                 return None
             action_required = request.status == AccessRequestStatus.pending.value
             status = "needs_action" if action_required else "completed"

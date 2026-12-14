@@ -3,6 +3,7 @@ import { Link, MemoryRouter, Route, Routes, useLocation, useNavigate } from "rea
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/http";
 import {
+  manageOwnOriginalAccess,
   approveOriginalAccess,
   fetchOriginalAccessRequests,
   fetchOriginalAccessRequest,
@@ -12,6 +13,7 @@ import type { OriginalAccessRequestDTO } from "../types/originalAccess";
 import OriginalAccessPage from "./OriginalAccessPage";
 
 vi.mock("../api/knowledge", () => ({
+  manageOwnOriginalAccess: vi.fn(),
   approveOriginalAccess: vi.fn(),
   fetchOriginalAccessRequests: vi.fn(),
   fetchOriginalAccessRequest: vi.fn(),
@@ -364,4 +366,31 @@ describe("OriginalAccessPage governance workspace", () => {
     expect(await screen.findByText("无原文访问权限")).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/boss-only|permission_secret|项目经理|总经理/);
   });
+});
+
+it("only lets the applicant send a reminder or withdraw after confirmation", async () => {
+  vi.mocked(fetchOriginalAccessRequests).mockResolvedValue({
+    items: [{ ...pending, can_withdraw: true, can_remind: true }],
+    total: 1,
+  });
+  vi.mocked(manageOwnOriginalAccess).mockResolvedValue({
+    status: "reminded",
+    message: "已提交催办",
+    request: pending,
+    grant: null,
+  });
+  renderPage("/original-access?box=mine");
+  fireEvent.click(await screen.findByRole("button", { name: "催办" }));
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  expect(manageOwnOriginalAccess).not.toHaveBeenCalled();
+  fireEvent.click(await screen.findByRole("button", { name: "确认催办" }));
+  await waitFor(() =>
+    expect(manageOwnOriginalAccess).toHaveBeenCalledWith(pending.request_id, "remind"),
+  );
+  await screen.findByText("已提交催办");
+  fireEvent.click(screen.getByRole("button", { name: "撤回申请" }));
+  fireEvent.click(await screen.findByRole("button", { name: "确认撤回" }));
+  await waitFor(() =>
+    expect(manageOwnOriginalAccess).toHaveBeenCalledWith(pending.request_id, "withdraw"),
+  );
 });

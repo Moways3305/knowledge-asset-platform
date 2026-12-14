@@ -79,6 +79,7 @@ TODO_FIELDS = (
 TODO_COUNTS_FIELDS = (
     "reviews",
     "ingest",
+    "ingest_to_confirm",
     "original_access_mine",
     "original_access_inbox",
 )
@@ -162,6 +163,10 @@ ORIGINAL_ACCESS_FIELDS = (
     "created_at",
     "reviewed_at",
     "expires_at",
+    "grant_status",
+    "can_view_original",
+    "waiting_hint",
+    "timeout_at",
 )
 
 _DENIED_MSG = "无访问权限或调用身份无效"

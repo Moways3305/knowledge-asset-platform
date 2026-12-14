@@ -452,6 +452,8 @@ class AuditAction(str, Enum):
     # 只记安全枚举/UUID/status/expires_at；绝不含原文 / reason 中的敏感附件 / URL / token。
     access_original_requested = "access.original_requested"
     access_original_approved = "access.original_approved"
+    access_original_cancelled = "access.original_cancelled"
+    access_original_reminded = "access.original_reminded"
     access_original_rejected = "access.original_rejected"
     access_original_grant_revoked = "access.original_grant_revoked"
     # 跨项目复用升格推荐（异步扫描，仅产生人审候选信号，不自动升格）。

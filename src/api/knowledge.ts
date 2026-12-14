@@ -382,6 +382,15 @@ export async function fetchOriginalAccessRequest(
   );
 }
 
+export function manageOwnOriginalAccess(requestId: string, action: "withdraw" | "remind") {
+  return action === "withdraw"
+    ? apiPost<CreateRequestResponseDTO>(
+        `/api/v1/original-access/requests/${requestId}/withdraw`,
+        {},
+      )
+    : apiPost<CreateRequestResponseDTO>(`/api/v1/original-access/requests/${requestId}/remind`, {});
+}
+
 export async function approveOriginalAccess(
   requestId: string,
   note?: string,

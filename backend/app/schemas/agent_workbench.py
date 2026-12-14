@@ -39,6 +39,7 @@ class AgentWorkbenchTodoItem(BaseModel):
 class WorkbenchTodoCounts(BaseModel):
     reviews: int = 0
     ingest: int = 0
+    ingest_to_confirm: int = 0
     original_access_mine: int = 0
     original_access_inbox: int = 0
 
@@ -190,6 +191,10 @@ class WorkbenchOriginalAccessItem(BaseModel):
     reason: str | None = None
     created_at: datetime | None = None
     reviewed_at: datetime | None = None
+    grant_status: str | None = None
+    can_view_original: bool | None = None
+    waiting_hint: str | None = None
+    timeout_at: datetime | None = None
     expires_at: datetime | None = None
 
 

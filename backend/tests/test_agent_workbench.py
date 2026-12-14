@@ -709,6 +709,10 @@ async def test_original_access_mine_lists_request(client, db_session):
         "created_at",
         "reviewed_at",
         "expires_at",
+        "grant_status",
+        "can_view_original",
+        "waiting_hint",
+        "timeout_at",
     }
     _no_leak(r.text)
 
@@ -748,7 +752,11 @@ async def test_project_locked_workflow_lists_and_counts_follow_project(client, d
         items = todos.json()["items"]
         counts = todos.json()["counts"]
         assert all(it["project_id"] == str(project_id) for it in items)
-        assert counts["original_access_mine"] == 1
+        # Alpha membership already supplies original access. Keep its history, not a pending task.
+        assert counts["original_access_mine"] == int(project_id != PROJECT_ALPHA)
+        assert requests.json()["items"][0]["status"] == (
+            "not_required" if project_id == PROJECT_ALPHA else "pending"
+        )
         assert counts["ingest"] == sum(it["type"] == "ingest" for it in items) >= 1
         assert counts["reviews"] == reviews.json()["total"] == int(project_id == PROJECT_ALPHA)
         assert all(it["project_id"] == str(project_id) for it in reviews.json()["items"])
@@ -783,3 +791,54 @@ async def test_project_page_can_continue_without_duplicate_assets(client, db_ses
     rest = (await client.get(path, headers=_bearer(), params={"offset": 1})).json()
     assert not rest["has_more"] and rest["next_offset"] is None
     assert len({row["asset_id"] for row in first["items"] + rest["items"]}) == first["total"]
+
+
+async def test_multiple_tags_and_ingest_actions_have_consistent_meaning(client, db_session):
+    for status in ("pending_confirmation", "processing", "waiting_review", "failed"):
+        db_session.add(
+            IngestTask(
+                source="path_b_upload",
+                source_file_ref="file.txt",
+                source_file_name="file.txt",
+                status=status,
+                created_by=USER_CONSULTANT,
+            )
+        )
+    await _insert_rule(db_session, self_service=True)
+    for path in ("/knowledge", f"/projects/{PROJECT_ALPHA}/knowledge"):
+        for tags in (["供应链"], ["供应链", "不存在的标签"]):
+            r = await client.get(
+                "/api/v1/agent-gateway" + path, headers=_bearer(), params={"tags": tags}
+            )
+            assert r.status_code == 200
+            assert any(row["asset_id"] == str(KA_PROJECT_ALPHA) for row in r.json()["items"]) == (
+                len(tags) == 1
+            )
+    tasks = (await client.get("/api/v1/agent-gateway/todos", headers=_bearer())).json()
+    assert tasks["counts"]["ingest_to_confirm"] == 1
+    assert len({it["title"] for it in tasks["items"] if it["type"] == "ingest"}) == 4
+
+
+async def test_connector_reports_expired_grant_separately_from_approval(client, db_session):
+    from datetime import timedelta
+
+    from app.db.utils import utc_now
+    from app.models.original_access import AccessGrant
+
+    req = await _seed_request(db_session, requester=USER_CONSULTANT, asset_id=KA_PROJECT_BETA_L3)
+    req.status = "approved"
+    db_session.add(
+        AccessGrant(
+            asset_id=KA_PROJECT_BETA_L3,
+            grantee_user_id=USER_CONSULTANT,
+            grant_type="original_access",
+            granted_by_user_id=USER_BOSS,
+            source_request_id=req.id,
+            status="active",
+            expires_at=utc_now() - timedelta(hours=1),
+        )
+    )
+    await _insert_rule(db_session, self_service=True)
+    entry = (await client.get(OAR, headers=_bearer())).json()["items"][0]
+    assert entry["status"] == "approved" and entry["grant_status"] == "expired"
+    assert entry["expires_at"] and entry["can_view_original"] is False

@@ -430,7 +430,7 @@ async def build_task_center(
                         created_at=access_item.created_at,
                         updated_at=access_item.created_at,
                         waiting_minutes=waiting,
-                        next_action_label="等待审批结果",
+                        next_action_label="查看申请进度",
                         route_key="original_access",
                     )
                 )
@@ -443,7 +443,7 @@ async def build_task_center(
                             resource_id=access_item.request_id,
                             task_type="original_access",
                             object_name=(access_item.asset_title or "原文访问申请").strip(),
-                            status="completed" if access_item.status == "approved" else "failed",
+                            status="failed" if access_item.status == "rejected" else "completed",
                             priority="low",
                             assignee=access_item.reviewer_name or "项目审批人",
                             responsibility="由你提交",
@@ -451,7 +451,9 @@ async def build_task_center(
                             updated_at=access_item.reviewed_at,
                             next_action_label="查看审批结果",
                             route_key="original_access",
-                            result_summary="访问已授权"
+                            result_summary=access_item.review_note or "申请已取消"
+                            if access_item.status == "cancelled"
+                            else "访问已授权"
                             if access_item.status == "approved"
                             else "申请未通过",
                         )

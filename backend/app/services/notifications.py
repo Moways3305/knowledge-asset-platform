@@ -409,7 +409,11 @@ async def notify_review_pending(
 
 
 async def notify_original_access_pending(
-    session: AsyncSession, request: OriginalAccessRequest, *, page: RecipientPage | None = None
+    session: AsyncSession,
+    request: OriginalAccessRequest,
+    *,
+    page: RecipientPage | None = None,
+    reminder_key: str | None = None,
 ) -> None:
     if request.status != AccessRequestStatus.pending.value:
         return
@@ -426,7 +430,10 @@ async def notify_original_access_pending(
         )
     await _record(
         session,
-        recipients=recipients,
+        recipients=[
+            recipient for recipient in recipients if recipient != request.requester_user_id
+        ],
+        dedup_key=reminder_key,
         event_type="original_access.pending",
         target_kind="original_access_request",
         target_id=request.id,

@@ -470,3 +470,33 @@ async def test_needs_update_cannot_start_unapprovable_request(client, db_session
     )
     assert result.status_code == 409
     assert result.json()["detail"]["denied_reason"] == "knowledge_asset_not_active"
+
+
+async def test_requester_can_remind_and_withdraw_but_cannot_self_review(client, db_session):
+    from app.seed.dev_seed import KA_PROJECT_BETA_L3
+
+    result = await client.post(
+        f"/api/v1/knowledge/{KA_PROJECT_BETA_L3}/original-access/request",
+        headers=_hdr(USER_BOSS),
+        json={},
+    )
+    rid = result.json()["request"]["request_id"]
+    path = f"/api/v1/original-access/requests/{rid}"
+    inbox = (
+        await client.get("/api/v1/original-access/requests?box=inbox", headers=_hdr(USER_BOSS))
+    ).json()["items"]
+    assert not any(item["request_id"] == rid for item in inbox)
+    for action in ("approve", "reject"):
+        assert (
+            await client.post(f"{path}/{action}", headers=_hdr(USER_BOSS), json={})
+        ).status_code == 403
+    for action in ("withdraw", "remind"):
+        assert (
+            await client.post(f"{path}/{action}", headers=_hdr(USER_CONSULTANT))
+        ).status_code == 404
+    assert (await client.post(f"{path}/remind", headers=_hdr(USER_BOSS))).status_code == 200
+    assert (await client.post(f"{path}/withdraw", headers=_hdr(USER_BOSS))).json()[
+        "status"
+    ] == "cancelled"
+    assert (await client.post(f"{path}/remind", headers=_hdr(USER_BOSS))).status_code == 409
+    assert not await oa.has_active_grant(db_session, USER_BOSS, KA_PROJECT_BETA_L3)

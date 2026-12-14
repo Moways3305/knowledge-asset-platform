@@ -5,6 +5,7 @@ import { ControlledBulkRequestError } from "../api/bulk";
 import { ApiError } from "../api/http";
 import {
   approveOriginalAccess,
+  manageOwnOriginalAccess,
   bulkOriginalAccessAction,
   fetchOriginalAccessRequests,
   fetchOriginalAccessRequest,
@@ -21,6 +22,7 @@ const SAFE_FALLBACK = "信息待确认";
 
 const statusLabel: Record<string, string> = {
   pending: "待审批",
+  not_required: "无需审批",
   approved: "已通过",
   rejected: "已拒绝",
   cancelled: "已取消",
@@ -116,6 +118,10 @@ export default function OriginalAccessPage() {
   const [forbidden, setForbidden] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
   const [feedback, setFeedback] = useState<Feedback>(null);
+  const [ownAction, setOwnAction] = useState<{
+    item: OriginalAccessRequestDTO;
+    action: "withdraw" | "remind";
+  } | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkAction, setBulkAction] = useState<"approve" | "reject" | null>(null);
@@ -180,8 +186,56 @@ export default function OriginalAccessPage() {
     };
   }, [load]);
 
+  const manage = async () => {
+    if (!ownAction || busyId) return;
+    const { item, action } = ownAction;
+    setBusyId(item.request_id);
+    try {
+      const result = await manageOwnOriginalAccess(item.request_id, action);
+      setDetailId(null);
+      const refreshed = await load();
+      setFeedback({
+        tone: refreshed ? "success" : "info",
+        text: result.message + (refreshed ? "" : "，请刷新核对最新状态"),
+      });
+    } catch {
+      setFeedback({ tone: "error", text: "申请可能已处理，请刷新后查看。" });
+    } finally {
+      setBusyId(null);
+      setOwnAction(null);
+    }
+  };
+  const ownActions = (item: OriginalAccessRequestDTO) =>
+    box === "mine" && !loadFailed && item.status === "pending" && item.can_withdraw ? (
+      <div className="gw-actions">
+        {item.can_remind && (
+          <button
+            type="button"
+            className="gw-action"
+            disabled={!!busyId}
+            onClick={() => setOwnAction({ item, action: "remind" })}
+          >
+            催办
+          </button>
+        )}
+        <button
+          type="button"
+          className="gw-action"
+          disabled={!!busyId}
+          onClick={() => setOwnAction({ item, action: "withdraw" })}
+        >
+          撤回申请
+        </button>
+      </div>
+    ) : null;
+
   const act = async (item: OriginalAccessRequestDTO, kind: "approve" | "reject") => {
-    if (box !== "inbox" || item.status !== "pending") return;
+    if (
+      box !== "inbox" ||
+      item.status !== "pending" ||
+      (kind === "approve" && item.can_approve === false)
+    )
+      return;
     setBusyId(item.request_id);
     setFeedback(null);
     try {
@@ -208,7 +262,8 @@ export default function OriginalAccessPage() {
   };
 
   const eligibleItems = items.filter(
-    (item) => !loadFailed && box === "inbox" && item.status === "pending",
+    (item) =>
+      !loadFailed && box === "inbox" && item.status === "pending" && item.can_approve !== false,
   );
   const selectedEligible = eligibleItems.filter((item) => selectedIds.includes(item.request_id));
   const pageAllSelected =
@@ -275,7 +330,9 @@ export default function OriginalAccessPage() {
       render: (item) => (
         <SelectionCheckbox
           checked={selectedIds.includes(item.request_id)}
-          disabled={box !== "inbox" || item.status !== "pending" || bulkBusy}
+          disabled={
+            box !== "inbox" || item.status !== "pending" || item.can_approve === false || bulkBusy
+          }
           label={`选择原文访问申请 ${safeTitle(item)}`}
           onChange={() =>
             setSelectedIds((current) =>
@@ -356,7 +413,7 @@ export default function OriginalAccessPage() {
                   <button
                     className="gw-action is-primary"
                     type="button"
-                    disabled={Boolean(busyId)}
+                    disabled={Boolean(busyId) || item.can_approve === false}
                     onClick={() => void act(item, "approve")}
                   >
                     通过
@@ -386,9 +443,11 @@ export default function OriginalAccessPage() {
                 {item.reviewer_name?.trim()
                   ? `${item.reviewer_name} · ${formatBeijingTime(item.reviewed_at)}`
                   : item.status === "pending"
-                    ? "等待审批"
+                    ? item.waiting_hint || "等待审批"
                     : "未提供审批人"}
               </span>
+              {item.status === "not_required" && <small>{item.waiting_hint}</small>}
+              {ownActions(item)}
               {item.review_note?.trim() && <small>审批意见：{item.review_note}</small>}
               {item.grant_status && (
                 <small>
@@ -524,7 +583,7 @@ export default function OriginalAccessPage() {
         <p role="alert">原文访问申请加载失败，保留上次结果，请刷新核对。</p>
       )}
       <DataTable
-        columns={columns}
+        columns={box === "inbox" ? columns : columns.filter((c) => c.key !== "select")}
         rows={items}
         rowKey={(item) => item.request_id}
         loading={loading}
@@ -576,12 +635,14 @@ export default function OriginalAccessPage() {
               </button>
               <button
                 className="gw-action is-primary"
-                disabled={Boolean(busyId)}
+                disabled={Boolean(busyId) || detail.can_approve === false}
                 onClick={() => void act(detail, "approve")}
               >
                 通过
               </button>
             </div>
+          ) : detail ? (
+            ownActions(detail)
           ) : undefined
         }
       >
@@ -622,6 +683,8 @@ export default function OriginalAccessPage() {
               <span className={`gw-status ${statusTone[detail.status] ?? "is-neutral"}`}>
                 {statusLabel[detail.status] ?? SAFE_FALLBACK}
               </span>
+              {detail.waiting_hint && <p>{detail.waiting_hint}</p>}
+              {detail.timeout_at && <p>自动审批检查时间 {formatBeijingTime(detail.timeout_at)}</p>}
               {detail.reviewer_name && <p>审批人：{detail.reviewer_name}</p>}
               {detail.reviewed_at && <p>处理于 {formatBeijingTime(detail.reviewed_at)}</p>}
               {detail.review_note && <p>审批意见：{detail.review_note}</p>}
@@ -645,6 +708,22 @@ export default function OriginalAccessPage() {
           </div>
         )}
       </DetailDrawer>
+      <ConfirmDialog
+        open={!!ownAction}
+        title={ownAction?.action === "withdraw" ? "撤回申请" : "提醒审批人"}
+        description={
+          ownAction?.action === "withdraw"
+            ? "撤回后本次申请结束，需要时可重新申请。"
+            : "将向审批人发送站内提醒，同一申请每天只提醒一次。"
+        }
+        confirmText={ownAction?.action === "withdraw" ? "确认撤回" : "确认催办"}
+        busy={!!busyId}
+        danger={ownAction?.action === "withdraw"}
+        onConfirm={() => void manage()}
+        onCancel={() => {
+          if (!busyId) setOwnAction(null);
+        }}
+      />
     </GovernanceWorkspace>
   );
 }

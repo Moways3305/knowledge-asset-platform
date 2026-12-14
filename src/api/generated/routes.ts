@@ -226,6 +226,8 @@ export interface ApiRoutes {
     | `/api/v1/original-access/requests/bulk-action`
     | `/api/v1/original-access/requests/${string}/approve`
     | `/api/v1/original-access/requests/${string}/reject`
+    | `/api/v1/original-access/requests/${string}/remind`
+    | `/api/v1/original-access/requests/${string}/withdraw`
     | `/api/v1/projects`
     | `/api/v1/projects/${string}/knowledge/assetization-preflight`
     | `/api/v1/projects/${string}/knowledge/assetization-submit`
