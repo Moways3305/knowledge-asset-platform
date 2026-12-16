@@ -637,23 +637,26 @@ describe("AI workspace lifecycle", () => {
     },
   );
 
-  it("protects unsaved configuration before returning to KAP", async () => {
-    mount("/ai-workspace?agent=knowledge-maintenance&panel=settings&library=company");
-    await settle();
-    const configuration = screen.getByLabelText("测试配置草稿");
-    fireEvent.change(configuration, { target: { value: "暂存的配置" } });
-    fireEvent.click(screen.getByRole("link", { name: "返回 KAP" }));
-    expect(screen.getByRole("dialog", { name: "放弃未保存的配置？" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "继续编辑" }));
-    expect(screen.getByLabelText("测试配置草稿")).toBe(configuration);
-    expect(configuration).toHaveValue("暂存的配置");
-    expect(screen.queryByText("KAP 首页")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("link", { name: "返回 KAP" }));
-    fireEvent.click(screen.getByRole("button", { name: "放弃修改" }));
-    await settle();
-    expect(screen.getByText("KAP 首页")).toBeInTheDocument();
-    expect(screen.getByTestId("current-path")).toHaveTextContent(/^\/$/);
-  });
+  it.each(["返回 KAP", "返回工作台", "MOWAYS 博维咨询"])(
+    "protects unsaved configuration before returning via %s",
+    async (name) => {
+      mount("/ai-workspace?agent=knowledge-maintenance&panel=settings&library=company");
+      await settle();
+      const configuration = screen.getByLabelText("测试配置草稿");
+      fireEvent.change(configuration, { target: { value: "暂存的配置" } });
+      fireEvent.click(screen.getByRole("link", { name }));
+      expect(screen.getByRole("dialog", { name: "放弃未保存的配置？" })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "继续编辑" }));
+      expect(screen.getByLabelText("测试配置草稿")).toBe(configuration);
+      expect(configuration).toHaveValue("暂存的配置");
+      expect(screen.queryByText("KAP 首页")).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("link", { name }));
+      fireEvent.click(screen.getByRole("button", { name: "放弃修改" }));
+      await settle();
+      expect(screen.getByText("KAP 首页")).toBeInTheDocument();
+      expect(screen.getByTestId("current-path")).toHaveTextContent(/^\/$/);
+    },
+  );
 
   it("requires a decision on the concrete action and reuses its id after a lost acknowledgement", async () => {
     const pending = {
