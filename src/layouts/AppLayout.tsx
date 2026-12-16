@@ -9,13 +9,12 @@ import {
   Settings2,
   LifeBuoy,
   Menu,
-  PanelLeftClose,
-  PanelLeftOpen,
   ChevronRight,
   ArrowLeft,
   UserRound,
 } from "lucide-react";
 import IdentityMenu from "../components/IdentityMenu";
+import { RailBrand, WorkspaceLogo } from "./WorkspaceBrand";
 import NotificationBell from "../components/NotificationBell";
 import ReleaseNotesLink from "../components/ReleaseNotesLink";
 import GlobalTaskStatus from "../components/GlobalTaskStatus";
@@ -140,25 +139,11 @@ function AppShell() {
       data-workspace={workspace}
     >
       <aside className="rail" aria-label="产品导航">
-        <div className="rail-brand">
-          <div className="rail-brand-row">
-            <Link to="/" className="rail-mark">
-              <img src="/moways-logo.png" alt="MOWAYS 博维咨询" width={984} height={327} />
-            </Link>
-            <button
-              className="rail-collapse"
-              type="button"
-              onClick={() => setRailCollapsed((v) => !v)}
-              aria-label={railCollapsed ? "展开主导航" : "折叠主导航"}
-              aria-expanded={!railCollapsed}
-              aria-controls="primary-navigation"
-              title={railCollapsed ? "展开主导航" : "折叠主导航"}
-            >
-              {railCollapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
-            </button>
-          </div>
-          <span className="rail-sub">博维知识资产平台</span>
-        </div>
+        <RailBrand
+          collapsed={railCollapsed}
+          controls="primary-navigation"
+          onToggle={() => setRailCollapsed((v) => !v)}
+        />
         <nav className="rail-nav" id="primary-navigation" aria-label="主导航">
           <ul>
             {primary.map(({ key, to, label, icon: Icon }) => (
@@ -203,13 +188,7 @@ function AppShell() {
             <Menu size={18} aria-hidden="true" />
           </button>
           <Link to="/" className="deck-brand-link">
-            <img
-              className="deck-brand-logo"
-              src="/moways-logo.png"
-              alt="MOWAYS 博维咨询"
-              width={984}
-              height={327}
-            />
+            <WorkspaceLogo className="deck-brand-logo" />
           </Link>
           {location.pathname !== "/" && (
             <HistoryBackButton

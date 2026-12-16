@@ -5,14 +5,8 @@ import { ApiError } from "../api/http";
 import { ActiveCompanyRoleSyncError, login, logout, switchActiveCompanyRole } from "../api/auth";
 import { can } from "../auth/permissions";
 import { useAuth } from "../auth/AuthContext";
+import { companyRoleLabel as roleLabel } from "../auth/roleLabels";
 import { startWecomOAuth } from "../api/admin";
-
-const roleLabel: Record<string, string> = {
-  boss: "总经理",
-  consulting_director: "咨询总监",
-  consultant: "顾问",
-  admin: "管理员",
-};
 
 const projectRoleLabel: Record<string, string> = {
   project_manager: "项目经理",

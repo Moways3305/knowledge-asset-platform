@@ -6,6 +6,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type MouseEvent,
   type ReactNode,
 } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
@@ -32,7 +33,6 @@ import {
   RotateCcw,
   Settings2,
   ShieldCheck,
-  Sparkles,
   Square,
   Table2,
   Trash2,
@@ -40,6 +40,8 @@ import {
   X,
 } from "lucide-react";
 import { useAuth } from "../auth/AuthContext";
+import { companyRoleLabel } from "../auth/roleLabels";
+import { RailBrand, WorkspaceLogo } from "../layouts/WorkspaceBrand";
 import {
   createWorkspaceSession,
   deleteWorkspaceSession,
@@ -54,6 +56,7 @@ import {
   type WorkspaceSession,
 } from "../api/aiWorkspace";
 import { createClientUuid } from "../api/http";
+import { ActionMenu } from "../components/ActionLayout";
 import { useDialogSurface } from "../components/useDialogSurface";
 import { MarkdownView } from "./knowledge/OnlyOfficePreview";
 import ArtifactPanel, { type ArtifactDraft, type PreviewTab } from "./ai-workspace/ArtifactPanel";
@@ -190,6 +193,7 @@ function Workspace() {
   const unknownAgent = Boolean(!sessionId && agentKey && state.options && !agent);
   const [sessionViews, setSessionViews] = useState<Record<string, SessionView>>({});
   const [artifactDrafts, setArtifactDrafts] = useState<Record<string, ArtifactDraft>>({});
+  const [railCollapsed, setRailCollapsed] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const navigationWasOpen = useRef(false);
   navigationWasOpen.current = sidebarOpen;
@@ -273,6 +277,8 @@ function Workspace() {
   const availableModel = state.options?.models.some((model) => model.model_ref === selected.model);
   const artifact = state.detail?.artifacts.find((item) => item.id === selected.artifact);
   const compact = width < 1040;
+  const collapsed = !compact && railCollapsed;
+  const role = authMe?.activeCompanyRole;
   const showPreview = Boolean(
     artifact && selected.previewOpen && view === "chat" && !maintenancePanel,
   );
@@ -281,7 +287,15 @@ function Workspace() {
     const restoreFocus = navigationWasOpen.current;
     if (main.current) main.current.inert = false;
     setSidebarOpen(false);
-    if (restoreFocus) requestAnimationFrame(() => navigationOpener.current?.focus());
+    if (restoreFocus) {
+      requestAnimationFrame(() => {
+        // Restore focus only if it hasn't already moved into the workspace.
+        const active = document.activeElement;
+        if (active === document.body || sidebar.current?.contains(active)) {
+          navigationOpener.current?.focus();
+        }
+      });
+    }
   }, []);
   const sidebarDialog = useDialogSurface(compact && sidebarOpen, sidebar, closeSidebar);
   const updateView = (patch: Partial<SessionView>, target = key) => {
@@ -680,6 +694,57 @@ function Workspace() {
     }
   }
   const [wideMaintenance, setWideMaintenance] = useState(false);
+  function handleHomeLink(event: MouseEvent<HTMLAnchorElement>) {
+    if (
+      maintenanceDirtyRef.current &&
+      event.button === 0 &&
+      !event.metaKey &&
+      !event.ctrlKey &&
+      !event.shiftKey &&
+      !event.altKey
+    ) {
+      event.preventDefault();
+      protectConfiguration(() => routeNavigate("/"));
+    }
+  }
+
+  const headerActions: {
+    label: string;
+    Icon: typeof HelpCircle;
+    onClick: () => void;
+    danger?: boolean;
+  }[] = [{ label: "使用说明", Icon: HelpCircle, onClick: () => navigate("help") }];
+  if (sessionId && view === "chat" && state.detail) {
+    const { session } = state.detail;
+    headerActions.unshift(
+      {
+        label: "重命名会话",
+        Icon: Pencil,
+        onClick: () => {
+          setRename(session.title);
+          setDialogError("");
+          setDialog("rename");
+        },
+      },
+      {
+        label: "删除会话",
+        Icon: Trash2,
+        danger: true,
+        onClick: () =>
+          protectConfiguration(() => {
+            setDialogError("");
+            setDialog("delete");
+          }),
+      },
+    );
+  }
+  if (agentKey && view === "chat") {
+    headerActions.unshift({
+      label: "新建 Agent 任务",
+      Icon: Plus,
+      onClick: () => navigate("chat", "", agentKey),
+    });
+  }
   const title =
     view === "chat"
       ? state.detail?.session.title || (agent?.label ?? (sessionId ? "会话" : "新建会话"))
@@ -695,7 +760,8 @@ function Workspace() {
   return (
     <div
       ref={frame}
-      className="ai-workspace"
+      className="ai-workspace refined-shell is-refined-workspace workspace-shell"
+      data-collapsed={collapsed}
       data-motion={motion ? "on" : "off"}
       data-preview={
         maintenancePanel
@@ -722,49 +788,66 @@ function Workspace() {
         aria-modal={compact && sidebarOpen ? true : undefined}
         {...(compact && sidebarOpen ? sidebarDialog : {})}
       >
-        <div className="aw-brand">
-          <span className="aw-monogram" aria-hidden="true">
-            M
-          </span>
-          <span>
-            <strong>博维 AI</strong>
-            <small>工作空间</small>
-          </span>
-          <WorkspaceIconButton
-            className="aw-icon aw-close-nav"
-            label="关闭导航"
-            onClick={closeSidebar}
-          >
-            <PanelLeftClose />
-          </WorkspaceIconButton>
-        </div>
-        <nav className="aw-navigation">
+        <RailBrand
+          collapsed={collapsed}
+          onToggle={() => setRailCollapsed((value) => !value)}
+          controls="aw-navigation"
+          onHome={handleHomeLink}
+        >
+          {compact ? (
+            <WorkspaceIconButton
+              className="rail-collapse"
+              label="关闭导航"
+              data-autofocus
+              onClick={closeSidebar}
+            >
+              <PanelLeftClose size={17} />
+            </WorkspaceIconButton>
+          ) : null}
+        </RailBrand>
+        <nav className="aw-navigation" id="aw-navigation" aria-label="AI 工作空间">
           <button
             className="aw-nav-item"
+            aria-label="新建会话"
+            title={collapsed ? "新建会话" : undefined}
             data-active={view === "chat" && !sessionId && !agentKey}
             onClick={() => navigate("chat", "", null)}
           >
             <Plus />
-            新建会话
+            <span>新建会话</span>
           </button>
           <button
             className="aw-nav-item"
+            aria-label="Agent"
+            title={collapsed ? "Agent" : undefined}
             data-active={view === "agents" || Boolean(agentKey && view === "chat")}
             onClick={() => navigate("agents")}
           >
             <Bot />
-            Agent
+            <span>Agent</span>
           </button>
           <button
             className="aw-nav-item"
+            aria-label="工具"
+            title={collapsed ? "工具" : undefined}
             data-active={view === "tools"}
             onClick={() => navigate("tools")}
           >
             <Wrench />
-            工具
+            <span>工具</span>
           </button>
         </nav>
         <section className="aw-history" aria-label="最近会话">
+          {collapsed && (
+            <button
+              className="aw-nav-item"
+              aria-label="展开最近会话"
+              title="最近会话"
+              onClick={() => setRailCollapsed(false)}
+            >
+              <History />
+            </button>
+          )}
           <span className="aw-section-label">
             最近会话
             <History size={14} />
@@ -782,41 +865,38 @@ function Workspace() {
                 <span>{item.title}</span>
               </button>
             ))}
-            {!state.sessions.length && <p className="aw-empty-history">会话会自动保存在这里</p>}
+            {!state.sessions.length && <p className="aw-empty-history">暂无会话</p>}
           </div>
         </section>
         <div className="aw-sidebar-bottom">
           <button
             className="aw-nav-item"
+            aria-label="偏好设置"
+            title={collapsed ? "偏好设置" : undefined}
             data-active={view === "preferences"}
             onClick={() => navigate("preferences")}
           >
             <Settings2 />
-            偏好设置
+            <span>偏好设置</span>
           </button>
           <Link
             className="aw-nav-item"
             to="/"
-            onClick={(event) => {
-              if (
-                maintenanceDirtyRef.current &&
-                event.button === 0 &&
-                !event.metaKey &&
-                !event.ctrlKey &&
-                !event.shiftKey &&
-                !event.altKey
-              ) {
-                event.preventDefault();
-                protectConfiguration(() => routeNavigate("/"));
-              }
-            }}
+            aria-label="返回 KAP"
+            title={collapsed ? "返回 KAP" : undefined}
+            onClick={handleHomeLink}
           >
             <ArrowLeft />
-            返回 KAP
+            <span>返回 KAP</span>
           </Link>
-          <div className="aw-profile">
-            <span>{authMe?.name?.slice(0, 1) || "我"}</span>
-            <span>{authMe?.name || "我的工作空间"}</span>
+          <div className="aw-profile" title={authMe?.name}>
+            <span className="idm-avatar">{authMe?.name?.slice(0, 1) || "我"}</span>
+            <span className="idm-trigger-text">
+              <span className="idm-trigger-name">{authMe?.name || "我的工作空间"}</span>
+              {role && (
+                <span className="idm-trigger-role">当前：{companyRoleLabel[role] ?? role}</span>
+              )}
+            </span>
           </div>
         </div>
       </aside>
@@ -831,59 +911,46 @@ function Workspace() {
             >
               <Menu />
             </WorkspaceIconButton>
-            <span>{title}</span>
+            <Link
+              className="aw-home-link"
+              to="/"
+              aria-label="返回工作台"
+              title="返回工作台"
+              onClick={handleHomeLink}
+            >
+              {compact && !sessionId ? <WorkspaceLogo /> : <ArrowLeft size={18} />}
+            </Link>
+            {!compact && (
+              <span className="aw-breadcrumb">
+                AI 工作空间 <ChevronRight size={13} aria-hidden="true" />
+              </span>
+            )}
+            <strong className="deck-title" aria-current="page">
+              {compact && view === "chat" && !sessionId && !agentKey ? "AI 工作空间" : title}
+            </strong>
           </div>
           <div className="aw-inline-actions">
-            {compact && (
-              <Link
-                to="/"
-                className="aw-text-button"
-                onClick={(event) => {
-                  if (maintenanceDirtyRef.current) {
-                    event.preventDefault();
-                    protectConfiguration(() => routeNavigate("/"));
-                  }
-                }}
-              >
-                返回工作台
-              </Link>
-            )}
-            {agentKey && view === "chat" && (
-              <WorkspaceIconButton
-                label="新建 Agent 任务"
-                onClick={() => navigate("chat", "", agentKey)}
-              >
-                <Plus />
-              </WorkspaceIconButton>
-            )}
-            {sessionId && view === "chat" && state.detail && (
-              <>
-                <WorkspaceIconButton
-                  label="重命名会话"
-                  onClick={() => {
-                    setRename(state.detail!.session.title);
-                    setDialogError("");
-                    setDialog("rename");
-                  }}
-                >
-                  <Pencil />
+            {width <= 600 && sessionId && view === "chat" ? (
+              <ActionMenu label="更多" ariaLabel="更多会话操作">
+                {headerActions.map(({ label, Icon, onClick, danger }) => (
+                  <button
+                    key={label}
+                    type="button"
+                    className={danger ? "is-danger" : undefined}
+                    onClick={onClick}
+                  >
+                    <Icon size={16} aria-hidden="true" />
+                    {label}
+                  </button>
+                ))}
+              </ActionMenu>
+            ) : (
+              headerActions.map(({ label, Icon, onClick }) => (
+                <WorkspaceIconButton key={label} label={label} onClick={onClick}>
+                  <Icon />
                 </WorkspaceIconButton>
-                <WorkspaceIconButton
-                  label="删除会话"
-                  onClick={() =>
-                    protectConfiguration(() => {
-                      setDialogError("");
-                      setDialog("delete");
-                    })
-                  }
-                >
-                  <Trash2 />
-                </WorkspaceIconButton>
-              </>
+              ))
             )}
-            <WorkspaceIconButton label="使用说明" onClick={() => navigate("help")}>
-              <HelpCircle />
-            </WorkspaceIconButton>
             {view === "chat" && (state.detail?.artifacts.length ?? 0) > 0 && (
               <WorkspaceIconButton
                 label={showPreview ? "收起文档预览" : "打开文档预览"}
@@ -918,23 +985,13 @@ function Workspace() {
               <div ref={scroll} className="aw-chat-scroll" onScroll={onScroll}>
                 {!sessionId ? (
                   <div className="aw-home">
-                    <div className="aw-orbit" aria-hidden="true">
-                      <i />
-                      <i />
-                      <i />
-                      <b />
-                      <b />
-                    </div>
-                    <div className="aw-greeting">
-                      {agentKey ? <Bot /> : <Sparkles />}
-                      <h1>{agentKey ? "交给我一个知识维护目标" : "今天，想推进什么？"}</h1>
-                      <p>
-                        {agent?.description ??
-                          (agentKey
-                            ? "选择知识库，说明目标；在这里持续查看进展、核对依据和跟进结果。"
-                            : "带上资料和目标，一起把想法变成可以使用的内容。")}
-                      </p>
-                    </div>
+                    <h1>{agentKey ? "交给我一个知识维护目标" : "今天，想推进什么？"}</h1>
+                    <p>
+                      {agent?.description ??
+                        (agentKey
+                          ? "选择知识库并说明目标，在会话中查看进展、核对依据和跟进结果。"
+                          : "选择知识库或粘贴资料，开始提问和整理。")}
+                    </p>
                   </div>
                 ) : state.loading && !state.detail ? (
                   <p className="aw-loading" role="status">
@@ -959,7 +1016,7 @@ function Workspace() {
                           ))}
                         <div className="aw-answer">
                           <div className="aw-answer-brand">
-                            <Sparkles size={16} />
+                            <Bot aria-hidden="true" />
                             {agent?.label ?? "博维 AI"}{" "}
                             <span className={`aw-run-status is-${run.status}`}>
                               {runLabels[run.status]}
@@ -1252,7 +1309,8 @@ function Workspace() {
                     </p>
                   )}
                   {!sessionId && (
-                    <div className="aw-shortcuts">
+                    <section className="aw-shortcuts" aria-label="常用任务">
+                      <h2>常用任务</h2>
                       {(
                         (agentKey
                           ? [
@@ -1315,9 +1373,10 @@ function Workspace() {
                             <strong>{name}</strong>
                             <small>{description}</small>
                           </span>
+                          <ChevronRight aria-hidden="true" />
                         </button>
                       ))}
-                    </div>
+                    </section>
                   )}
                 </div>
               )}
@@ -1390,7 +1449,6 @@ function Workspace() {
             <section className="aw-entry">
               {view === "agents" && (
                 <>
-                  <Bot className="aw-entry-symbol" />
                   <h1>让 Agent 接手一类工作</h1>
                   <p className="aw-section-intro">
                     选择擅长这项工作的 Agent，在会话里交代目标、核对执行依据并持续跟进。
@@ -1413,18 +1471,20 @@ function Workspace() {
                           <p>检查所选知识库，列出需复核的资料，并记录每次巡检的发现。</p>
                         )}
                         <p>{item.tools.map((tool) => tool.label).join(" · ")}</p>
-                        {item.key === "knowledge-maintenance" && (
-                          <Link
-                            className="aw-text-button"
-                            to={maintenancePanelHref("", { panel: "issues" })}
-                          >
-                            查看已有问题
+                        <div className="aw-agent-actions">
+                          <Link className="aw-primary" to={agentConversationHref(item.key)}>
+                            开始任务
+                            <ChevronRight size={15} />
                           </Link>
-                        )}
-                        <Link className="aw-text-button" to={agentConversationHref(item.key)}>
-                          开始任务
-                          <ChevronRight />
-                        </Link>
+                          {item.key === "knowledge-maintenance" && (
+                            <Link
+                              className="aw-text-button"
+                              to={maintenancePanelHref("", { panel: "issues" })}
+                            >
+                              查看已有问题
+                            </Link>
+                          )}
+                        </div>
                       </div>
                     </details>
                   ))}
@@ -1435,7 +1495,6 @@ function Workspace() {
               )}
               {view === "tools" && (
                 <>
-                  <Wrench className="aw-entry-symbol" />
                   <h1>工作空间工具</h1>
                   <p className="aw-section-intro">
                     对话会按任务使用这些能力。知识访问遵循你在 KAP 中的权限。
@@ -1457,12 +1516,11 @@ function Workspace() {
               )}
               {view === "preferences" && (
                 <>
-                  <Settings2 className="aw-entry-symbol" />
                   <h1>偏好设置</h1>
                   <div className="aw-preference-row">
                     <span>
                       <strong>界面动效</strong>
-                      <small>轻量过渡与欢迎图案。系统减少动态效果的设置始终优先。</small>
+                      <small>控制面板和消息的过渡效果。优先遵循系统减少动态效果的设置。</small>
                     </span>
                     <input
                       type="checkbox"
@@ -1492,7 +1550,6 @@ function Workspace() {
               )}
               {view === "help" && (
                 <>
-                  <HelpCircle className="aw-entry-symbol" />
                   <h1>把任务交代清楚，再一起推进</h1>
                   <div className="aw-help-row">
                     <strong>先给目标，再给资料</strong>

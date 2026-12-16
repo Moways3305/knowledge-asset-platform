@@ -436,6 +436,10 @@ try {
       "workspace fonts failed to load",
     );
     const contextAction = page.getByRole("button", { name: "添加上下文", exact: true });
+    await page.screenshot({
+      path: path.join(out, `home-${width}.png`),
+      animations: "disabled",
+    });
     assert.equal(
       (await contextAction.textContent()).trim(),
       "",
@@ -469,17 +473,43 @@ try {
     await page.getByLabel("消息", { exact: true }).focus();
     await page.clock.fastForward(200);
     assert.equal(await page.locator(".app-layout").count(), 0);
+    const logo = page.getByRole("img", { name: "MOWAYS 博维咨询" });
+    assert.equal(await logo.getAttribute("src"), "/moways-logo.png");
+    assert.ok(await logo.evaluate((el) => el.naturalWidth > 0));
     if (width < 1040) {
       const trigger = page.getByRole("button", { name: "打开导航", exact: true });
       await trigger.click();
       await page.getByRole("dialog", { name: "工作空间导航" }).waitFor();
+      assert.ok(
+        await page
+          .getByRole("button", { name: "关闭导航" })
+          .evaluate((el) => el === document.activeElement),
+      );
+      await page.screenshot({
+        path: path.join(out, `navigation-${width}.png`),
+        animations: "disabled",
+      });
       await page.keyboard.press("Escape");
       await page.waitForFunction(
         () => document.activeElement?.getAttribute("aria-label") === "打开导航",
       );
+    } else {
+      const rail = page.locator(".aw-sidebar");
+      const expandedWidth = (await rail.boundingBox()).width;
+      await page.getByRole("button", { name: "折叠主导航" }).click();
+      assert.ok((await rail.boundingBox()).width < expandedWidth);
+      assert.ok(await page.getByRole("button", { name: "Agent", exact: true }).isVisible());
+      await page.screenshot({ path: path.join(out, `collapsed-${width}.png`) });
+      await page.getByRole("button", { name: "展开最近会话" }).click();
+      assert.equal((await rail.boundingBox()).width, expandedWidth);
     }
+    await page.getByLabel("消息", { exact: true }).focus();
+    await page.mouse.move(1, 1);
+    await page.clock.fastForward(200);
+    assert.ok(
+      await page.getByLabel("消息", { exact: true }).evaluate((el) => el === document.activeElement),
+    );
     await noOverflow();
-    await page.screenshot({ path: path.join(out, `home-${width}.png`) });
     const agentPicker = page.getByRole("button", { name: "添加智能体", exact: true });
     assert.equal(
       (await agentPicker.textContent()).trim(),
@@ -507,6 +537,18 @@ try {
     await page.getByRole("heading", { name: "交给我一个知识维护目标" }).waitFor();
     assert.equal(await draft.inputValue(), "先保留输入，再选择负责这件事的智能体");
     assert.ok((await agentPicker.textContent()).includes("知识维护 Agent"));
+    assert.ok(
+      await page.locator(".aw-composer-toolbar").evaluate((toolbar) => {
+        const bounds = toolbar.getBoundingClientRect();
+        const controls = [...toolbar.querySelectorAll("button, select")];
+        return controls.every((control, i) => {
+          const rect = control.getBoundingClientRect();
+          const previous = controls[i - 1]?.getBoundingClientRect();
+          return rect.right <= bounds.right + 1 && rect.left >= (previous?.right ?? bounds.left) - 1;
+        });
+      }),
+      `composer controls overlap or overflow at ${width}`,
+    );
     assert.equal(context.pages().length, 1);
     await noOverflow();
     await page.screenshot({ path: path.join(out, `agent-selected-${width}-${height}.png`) });
@@ -653,6 +695,11 @@ try {
     artifacts = [];
     await page.clock.fastForward(17000);
     await page.locator(".aw-artifact-link").waitFor({ state: "detached" });
+    if (width <= 600) {
+      await page.getByRole("button", { name: "更多会话操作" }).click();
+      await page.getByRole("button", { name: "重命名会话" }).waitFor();
+      await page.screenshot({ path: path.join(out, `session-actions-${width}.png`) });
+    }
     await page.getByRole("button", { name: "删除会话", exact: true }).click();
     await page.getByRole("button", { name: "确认删除", exact: true }).click();
     await page.getByRole("heading", { name: "今天，想推进什么？" }).waitFor();

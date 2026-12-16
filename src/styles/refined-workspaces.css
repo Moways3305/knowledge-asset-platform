@@ -23,7 +23,8 @@
 }
 
 /* Capability-filtered global navigation; administration lives in its module menu. */
-.refined-shell .rail {
+.refined-shell .rail,
+.refined-shell .aw-sidebar {
   background: #f0f3f8;
   border-right-color: var(--workspace-line);
   --rail-text: #465063;
@@ -401,7 +402,7 @@
   background: #fff;
   border-radius: 12px 12px 0 0;
 }
-.refined-shell :is(.project78-bot-mark, .project78-message-avatar) {
+.refined-shell :is(.project78-bot-mark, .project78-message-avatar, .aw-answer-brand > svg) {
   background: var(--workspace-blue);
   color: #fff;
   border-radius: 9px;
@@ -416,7 +417,8 @@
   margin: 0;
   gap: 12px;
 }
-.refined-shell .project78-message.is-user {
+.refined-shell .project78-message.is-user,
+.refined-shell .aw-question {
   width: fit-content;
   max-width: 86%;
   align-self: flex-end;

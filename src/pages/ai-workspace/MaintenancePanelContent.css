@@ -142,20 +142,20 @@
   display: inline-flex;
   padding: 1px 5px;
   border-radius: 3px;
-  background: #f0f2f5;
-  color: #596471;
+  background: var(--color-bg-muted);
+  color: var(--color-text-secondary);
   font-size: 11px;
   white-space: nowrap;
 }
 .agent-status-open,
 .agent-status-partial {
-  color: #89521b;
-  background: #fff3df;
+  color: var(--color-warning-text);
+  background: var(--color-warning-bg);
 }
 .agent-status-running,
 .agent-status-awaiting_recheck {
-  color: #285f8c;
-  background: #eaf3fb;
+  color: var(--color-info);
+  background: var(--color-info-bg);
 }
 .agent-issue-title {
   display: flex;
@@ -219,7 +219,7 @@
   border: 0;
   border-radius: 0;
   background: transparent;
-  color: #935020;
+  color: var(--color-warning-text);
   font-size: 12px;
 }
 .agent-history-toolbar,
@@ -296,7 +296,7 @@
   flex-basis: 100%;
 }
 .agent-count-warning {
-  color: #a65c0b;
+  color: var(--color-warning-text);
 }
 .agent-model-settings,
 .agent-authorization {
