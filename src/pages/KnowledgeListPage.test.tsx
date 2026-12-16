@@ -902,7 +902,7 @@ describe("KnowledgeListPage reference implementation", () => {
       "/knowledge?scope=project&project_id=00000000-0000-0000-0000-0000000000ff&directory_key=project.deliverables",
     );
 
-    await waitFor(() => expect(fetchKnowledgeDirectories).toHaveBeenCalled());
+    await waitFor(() => expect(fetchKnowledgeDirectories).toHaveBeenLastCalledWith({}));
     await waitFor(() =>
       expect(screen.queryByText("正在读取可进入的目录…")).not.toBeInTheDocument(),
     );
