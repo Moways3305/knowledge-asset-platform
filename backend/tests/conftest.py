@@ -40,6 +40,7 @@ _TEST_ENV = {
 for _k, _v in _TEST_ENV.items():
     os.environ[_k] = _v
 
+import pytest  # noqa: E402
 import pytest_asyncio  # noqa: E402
 from httpx import ASGITransport, AsyncClient  # noqa: E402
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine  # noqa: E402
@@ -172,3 +173,19 @@ async def client(sessionmaker_fixture, tmp_path):
         ac._kap_generation_llm = generation_llm
         yield ac
     app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def workspace_model(monkeypatch):
+    """Controllable workspace decisions without any provider traffic."""
+    from test_ai_workspace import Model
+
+    from app.services import ai_workspace
+
+    instance = Model()
+
+    async def resolve(*args, **kwargs):
+        return instance
+
+    monkeypatch.setattr(ai_workspace, "resolve_generation_llm_client", resolve)
+    return instance

@@ -192,3 +192,27 @@ async def test_expired_approved_action_recovers_and_receipt_prevents_replay(job_
     async with maker() as session:
         assert (await session.get(WorkspaceRun, rid)).status == "completed"
         assert await session.scalar(select(func.count()).select_from(WorkspaceArtifact)) == 1
+
+
+async def test_workers_claim_schedule_once(job_db, tools):
+    from app.models.ai_workspace import WorkspaceSchedule
+    from app.services.workspace_schedules import enqueue_due
+
+    maker, _ = job_db
+    async with maker() as db:
+        job = WorkspaceSchedule(
+            id=uuid.uuid4(),
+            user_id=USER_CONSULTANT,
+            role="consultant",
+            model_ref="system_default",
+            instruction="只读研究",
+            next_at=utc_now() - timedelta(minutes=1),
+            interval_days=1,
+        )
+        db.add(job)
+        await db.commit()
+    await asyncio.gather(enqueue_due(maker), enqueue_due(maker))
+    async with maker() as db:
+        assert await db.scalar(select(func.count()).select_from(WorkspaceRun)) == 1
+        scheduled = await db.get(WorkspaceSchedule, job.id)
+        assert scheduled.next_at > utc_now() and scheduled.last_status == "submitted"

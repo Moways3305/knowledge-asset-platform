@@ -61,6 +61,7 @@ class WorkspaceRun(Base):
 
 class WorkspaceMessage(Base):
     __tablename__ = "ai_workspace_messages"
+    event_seq: Mapped[int | None] = mapped_column(Integer)
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     session_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("ai_workspace_sessions.id", ondelete="CASCADE"), index=True
@@ -128,3 +129,32 @@ class WorkspaceAction(Base):
     source_refs: Mapped[list] = mapped_column(JSON, default=list, server_default=text("'[]'"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class WorkspaceMemory(Base):
+    __tablename__ = "ai_workspace_memories"
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    role: Mapped[str] = mapped_column(String(30), primary_key=True)
+    scope: Mapped[str] = mapped_column(String(80), primary_key=True)
+    enabled: Mapped[bool] = mapped_column(default=False)
+    history: Mapped[bool] = mapped_column(default=False)
+    notes: Mapped[str] = mapped_column(Text, default="")
+    revision: Mapped[int] = mapped_column(Integer, default=1)
+
+
+class WorkspaceSchedule(Base):
+    __tablename__ = "ai_workspace_schedules"
+    __table_args__ = (Index("ix_workspace_due", "next_at"),)
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"))
+    role: Mapped[str] = mapped_column(String(30))
+    agent_key: Mapped[str | None] = mapped_column(String(80))
+    model_ref: Mapped[str] = mapped_column(String(200))
+    context_key: Mapped[str | None] = mapped_column(String(80))
+    instruction: Mapped[str] = mapped_column(Text)
+    next_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    interval_days: Mapped[int] = mapped_column(Integer)
+    last_status: Mapped[str | None] = mapped_column(String(30))
+    last_session_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)

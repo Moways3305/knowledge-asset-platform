@@ -26,10 +26,26 @@ from app.services.http_pool import pooled_http_client
 _logger = logging.getLogger(__name__)
 
 
+def retry_delay(header: str | None) -> float | None:
+    """Retry-After supports delta seconds and HTTP dates."""
+    import time
+    from email.utils import parsedate_to_datetime
+
+    if not header:
+        return None
+    try:
+        if header.strip().isdigit():
+            return float(header)
+        return max(0.0, parsedate_to_datetime(header).timestamp() - time.time())
+    except (ValueError, TypeError, OverflowError, OSError):
+        return None
+
+
 class LLMError(Exception):
     """LLM 调用失败（结构化，不含 api_key）。"""
 
-    def __init__(self, code: str, message: str) -> None:
+    def __init__(self, code: str, message: str, *, retry_after: float | None = None) -> None:
+        self.retry_after = retry_after
         self.code = code
         self.message = message
         super().__init__(f"{code}: {message}")
@@ -250,6 +266,8 @@ class LLMClient:
                 code = "llm_authentication_error"
             elif resp.status_code == 404:
                 code = "llm_model_not_found"
+            elif resp.status_code == 408:
+                code = "llm_timeout"
             elif resp.status_code == 429:
                 code = "llm_rate_limited"
             elif resp.status_code in {400, 422}:
@@ -258,7 +276,9 @@ class LLMClient:
                 code = "llm_server_error"
             else:
                 code = "llm_request_error"
-            raise LLMError(code, "LLM 调用失败")
+            raise LLMError(
+                code, "LLM 调用失败", retry_after=retry_delay(resp.headers.get("Retry-After"))
+            )
         try:
             data = resp.json()
             usage = data.get("usage") if isinstance(data, dict) else None

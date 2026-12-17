@@ -14,6 +14,7 @@ def test_workspace_migration_matches_metadata_and_replays():
     scripts = ScriptDirectory(str(Path(__file__).resolve().parents[1] / "alembic"))
     migration = scripts.get_revision("0096_ai_workspace").module
     runtime = scripts.get_revision("0097_agent_runtime").module
+    preferences = scripts.get_revision("0099_workspace_preferences").module
     expected = {
         name: table
         for name, table in Base.metadata.tables.items()
@@ -27,6 +28,7 @@ def test_workspace_migration_matches_metadata_and_replays():
             for _ in range(2):
                 migration.upgrade()
                 runtime.upgrade()
+                preferences.upgrade()
                 inspector = sa.inspect(connection)
                 assert set(inspector.get_table_names()) == {"users", *expected}
                 for name, table in expected.items():
@@ -37,6 +39,7 @@ def test_workspace_migration_matches_metadata_and_replays():
                     assert {item["name"] for item in inspector.get_indexes(name)} == {
                         index.name for index in table.indexes
                     }
+                preferences.downgrade()
                 runtime.downgrade()
                 migration.downgrade()
                 assert sa.inspect(connection).get_table_names() == ["users"]
