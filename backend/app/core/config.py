@@ -187,6 +187,9 @@ class Settings(BaseSettings):
     llm_base_url: str = ""  # 覆盖 provider 默认 base_url（custom 必填）
     llm_model: str = ""  # 覆盖 provider 默认 model
     llm_timeout: float = 30.0
+    # Explicitly opt in only for the system default. Prices are CNY per million tokens.
+    workspace_fallback_model_ref: str = ""
+    workspace_prices: dict[str, tuple[float, float]] = {}
     # MiniMax OpenAI 兼容通道的 GroupId（仅 minimax 需要，其余忽略）。
     llm_minimax_group_id: str = ""
     # KAP 内容生成模型（标题 / 摘要 / 标签建议）对前端暴露的安全 model_ref HMAC key。

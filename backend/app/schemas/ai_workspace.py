@@ -98,7 +98,19 @@ class PendingAction(BaseModel):
     arguments: dict
 
 
+class RunUsage(BaseModel):
+    calls: int = 0
+    retries: int = 0
+    duration_ms: int = 0
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    priced_calls: int = 0
+    cost_cny: float = 0
+    metered_calls: int = 0
+
+
 class RunOut(BaseModel):
+    usage: RunUsage = Field(default_factory=RunUsage)
     model_config = ConfigDict(from_attributes=True)
     id: uuid.UUID
     status: Literal[
@@ -189,3 +201,35 @@ class OptionsOut(BaseModel):
     contexts: list[ContextOption]
     tools: list[ToolOption]
     agents: list[AgentOption] = Field(default_factory=list)
+
+
+class MemoryEdit(Command):
+    scope: str = Field(default="", max_length=80)
+    enabled: bool
+    history: bool = False
+    notes: str = Field(max_length=2000)
+    revision: int = Field(ge=0)
+
+
+class ScheduleCreate(MessageCreate):
+    agent_key: Literal["knowledge-maintenance"] | None = None
+    next_at: datetime
+    interval_days: Literal[0, 1, 7] = 0
+
+
+class ScheduleOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: uuid.UUID
+    context_key: str | None
+    instruction: str
+    next_at: datetime | None
+    interval_days: int
+    last_status: str | None
+    last_session_id: uuid.UUID | None
+
+    @field_validator("next_at")
+    @classmethod
+    def normalize_time(cls, value):
+        from datetime import timezone
+
+        return value.replace(tzinfo=timezone.utc) if value and not value.tzinfo else value

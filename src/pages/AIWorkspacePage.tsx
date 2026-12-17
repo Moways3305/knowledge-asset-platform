@@ -64,6 +64,7 @@ import { useWorkspaceData, workspaceError } from "./ai-workspace/useWorkspaceDat
 import { WorkspaceIconButton, WorkspaceTooltip } from "./ai-workspace/WorkspaceTooltip";
 import type { MaintenancePolicyDraft } from "./ai-workspace/MaintenancePanelContent";
 import { ActionConfirmation, ToolReceipts } from "./ai-workspace/RunActions";
+import { WorkspacePreferences, TaskProgress } from "./ai-workspace/WorkspacePreferences";
 import AgentPicker from "./ai-workspace/AgentPicker";
 import {
   AI_WORKSPACE_PATH,
@@ -1022,6 +1023,11 @@ function Workspace() {
                               {runLabels[run.status]}
                             </span>
                           </div>
+                          <TaskProgress
+                            actions={(state.detail?.actions ?? []).filter(
+                              (a) => a.run_id === run.id,
+                            )}
+                          />
                           <details className="aw-activity">
                             <summary>
                               <ChevronRight size={14} />
@@ -1043,6 +1049,31 @@ function Workspace() {
                                 <li>正在读取执行记录。</li>
                               )}
                             </ol>
+                            {run.usage && run.usage.calls > 0 && (
+                              <p className="aw-meter">
+                                模型调用 {run.usage.calls} 次 · 重试 {run.usage.retries} 次 · 累计{" "}
+                                {(run.usage.duration_ms / 1000).toFixed(1)} 秒
+                                {run.usage.metered_calls > 0 && (
+                                  <>
+                                    {" "}
+                                    · {run.usage.prompt_tokens + run.usage.completion_tokens} tokens
+                                    {run.usage.metered_calls < run.usage.calls
+                                      ? "（部分统计）"
+                                      : ""}
+                                  </>
+                                )}
+                                {run.usage.priced_calls > 0 && (
+                                  <>
+                                    {" "}
+                                    ·{" "}
+                                    {run.usage.priced_calls < run.usage.calls
+                                      ? "部分估算"
+                                      : "估算"}{" "}
+                                    ¥{run.usage.cost_cny.toFixed(4)}
+                                  </>
+                                )}
+                              </p>
+                            )}
                             <ToolReceipts
                               actions={(state.detail?.actions ?? []).filter(
                                 (action) => action.run_id === run.id,
@@ -1116,9 +1147,11 @@ function Workspace() {
                                   : run.status === "waiting"
                                     ? run.waiting_reason === "external_task"
                                       ? "后台任务仍在执行，Agent 会自动查看结果。你也可以补充要求。"
-                                      : run.waiting_reason === "step_budget"
-                                        ? "已保存本轮进展。可以继续任务，或补充下一步要求。"
-                                        : "等待你补充信息，可以在下方继续回复。"
+                                      : run.waiting_reason === "tool_loop"
+                                        ? "已暂停重复调用，请补充要求或继续任务。"
+                                        : run.waiting_reason === "step_budget"
+                                          ? "已保存本轮进展。可以继续任务，或补充下一步要求。"
+                                          : "等待你补充信息，可以在下方继续回复。"
                                     : "正在处理，进展会显示在这里。"}
                             </p>
                           )}
@@ -1517,6 +1550,7 @@ function Workspace() {
               {view === "preferences" && (
                 <>
                   <h1>偏好设置</h1>
+                  <WorkspacePreferences key={role} options={state.options} />
                   <div className="aw-preference-row">
                     <span>
                       <strong>界面动效</strong>
@@ -1554,7 +1588,7 @@ function Workspace() {
                   <div className="aw-help-row">
                     <strong>先给目标，再给资料</strong>
                     <p>
-                      可以连续追问、粘贴内容，或添加有权访问的知识库上下文。未选择知识库时，仅使用本次会话中的内容。
+                      可以连续追问、粘贴内容，或添加有权访问的知识库上下文。未选择知识库时不会搜索资料。跨会话偏好和历史回顾可在偏好设置中开启。
                     </p>
                   </div>
                   <div className="aw-help-row">

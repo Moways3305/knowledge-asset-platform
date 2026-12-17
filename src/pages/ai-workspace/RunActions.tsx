@@ -14,6 +14,11 @@ const labels: Record<WorkspaceAction["status"], string> = {
 
 const fieldLabels: Record<string, string> = {
   title: "资料",
+  query: "研究问题",
+  result: "研究结论",
+  goal: "历史任务",
+  method: "工作方法",
+  offset: "正文起始位置",
   problem: "问题",
   message: "说明",
   recommendation: "处理建议",
@@ -49,6 +54,14 @@ const valueLabels: Record<string, string> = {
   company: "公司知识库",
   full: "全面巡检",
   incremental: "增量巡检",
+  available: "可阅读",
+  unavailable: "未取得结果",
+  no_evidence: "未找到相关资料",
+  source_unavailable: "原文暂不可用",
+  parse_pending: "正文解析中",
+  pending: "待开始",
+  in_progress: "进行中",
+  blocked: "受阻",
   body: "正文",
   summary: "摘要",
   title: "标题",
@@ -98,7 +111,9 @@ function Evidence({ value, depth = 0 }: { value: Record<string, unknown>; depth?
   const rows = Object.entries(value).filter(
     ([key, item]) => fieldLabels[key] && ["string", "number", "boolean"].includes(typeof item),
   );
-  const items = Array.isArray(value.items) ? value.items.filter(objectValue) : [];
+  const items = [value.items, value.results, value.reports, value.sources, value.steps].flatMap(
+    (list) => (Array.isArray(list) ? list.filter(objectValue) : []),
+  );
   const locations = Array.isArray(value.locations) ? value.locations.filter(objectValue) : [];
   const counts = objectValue(value.counts)
     ? Object.entries(value.counts).filter(
@@ -113,6 +128,11 @@ function Evidence({ value, depth = 0 }: { value: Record<string, unknown>; depth?
       href = `${url.pathname}${url.search}`;
     }
   }
+  const source =
+    typeof value.url === "string" &&
+    /^\/knowledge\/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(value.url)
+      ? value.url
+      : null;
   const status = typeof value.status === "string" ? valueLabels[value.status] : undefined;
   return (
     <div className="aw-evidence-facts">
@@ -158,6 +178,7 @@ function Evidence({ value, depth = 0 }: { value: Record<string, unknown>; depth?
         </ul>
       )}
       {value.has_more === true && <p>还有更多结果，可继续让 Agent 查看。</p>}
+      {source && <Link to={source}>查看资料</Link>}
       {href && <Link to={href}>查看对应维护问题</Link>}
       {!rows.length &&
         !status &&
@@ -166,6 +187,7 @@ function Evidence({ value, depth = 0 }: { value: Record<string, unknown>; depth?
         !locations.length &&
         !objectValue(value.evidence) &&
         !objectValue(value.scope) &&
+        !source &&
         !href && <p>执行结果已保存，可继续询问 Agent 或查看生成的报告。</p>}
     </div>
   );

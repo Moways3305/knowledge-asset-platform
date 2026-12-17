@@ -6,11 +6,16 @@ from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 from test_ai_workspace import CONSULTANT, PHONE, URL, Model, send
 
 from app.db.utils import utc_now
-from app.models.ai_workspace import WorkspaceAction, WorkspaceArtifact, WorkspaceRun
+from app.models.ai_workspace import (
+    WorkspaceAction,
+    WorkspaceArtifact,
+    WorkspaceMessage,
+    WorkspaceRun,
+)
 from app.schemas.ai_workspace import MessageCreate, ResumeCommand
 from app.seed.dev_seed import USER_CONSULTANT
 from app.services import ai_workspace as service
@@ -201,6 +206,14 @@ async def test_supplement_discards_inflight_decision_and_survives_restart(
 
     model.chat_completion = reply
     await service.execute(sessionmaker_fixture, run.id)
+    # Simulate a worker clock behind the API host. The reply must still be last.
+    async with sessionmaker_fixture() as session:
+        await session.execute(
+            update(WorkspaceMessage)
+            .where(WorkspaceMessage.run_id == run.id, WorkspaceMessage.role == "assistant")
+            .values(created_at=utc_now() - timedelta(minutes=1))
+        )
+        await session.commit()
     detail = (await client.get(path, headers=CONSULTANT)).json()
     assert len(detail["messages"]) == 3 and detail["artifacts"] == []
     assert detail["runs"][0]["status"] == "completed"

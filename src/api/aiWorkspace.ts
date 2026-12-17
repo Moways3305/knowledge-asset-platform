@@ -8,6 +8,16 @@ export interface WorkspaceSession {
   updated_at: string;
 }
 export interface WorkspaceRun {
+  usage?: {
+    calls: number;
+    retries: number;
+    duration_ms: number;
+    prompt_tokens: number;
+    completion_tokens: number;
+    priced_calls: number;
+    metered_calls: number;
+    cost_cny: number;
+  };
   id: string;
   status:
     | "queued"
@@ -150,3 +160,37 @@ export const saveWorkspaceArtifact = (
 export function isWorkspaceRunActive(run: WorkspaceRun) {
   return ["queued", "running", "waiting", "awaiting_confirmation"].includes(run.status);
 }
+
+export interface WorkspaceMemory {
+  scope: string;
+  enabled: boolean;
+  history: boolean;
+  notes: string;
+  revision: number;
+}
+export interface WorkspaceSchedule {
+  id: string;
+  instruction: string;
+  next_at: string | null;
+  interval_days: 0 | 1 | 7;
+  context_key: string | null;
+  last_session_id: string | null;
+  last_status: string | null;
+}
+export const readWorkspaceMemory = (scope: string, signal?: AbortSignal) =>
+  apiGet<WorkspaceMemory>(`${base}/memory?scope=${encodeURIComponent(scope)}`, signal);
+export const saveWorkspaceMemory = (settings: WorkspaceMemory) =>
+  apiPatch<WorkspaceMemory>(`${base}/memory`, settings);
+export const listSchedules = (signal?: AbortSignal) =>
+  apiGet<WorkspaceSchedule[]>(`${base}/schedules`, signal);
+export const createSchedule = (body: {
+  request_id: string;
+  content: string;
+  model_ref: string;
+  context_key: string | null;
+  agent_key: string | null;
+  next_at: string;
+  interval_days: number;
+}) => apiPost<WorkspaceSchedule>(`${base}/schedules`, body);
+export const deleteSchedule = (id: string) =>
+  apiDelete<void>(`${base}/schedules/${encodeURIComponent(id)}`);

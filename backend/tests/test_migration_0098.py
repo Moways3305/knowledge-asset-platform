@@ -109,7 +109,8 @@ def _migrate_to(connection, scripts, target, *, downgrade=False):
 def _postgres_history_roundtrip(connection):
     scripts = ScriptDirectory(str(Path(__file__).resolve().parents[1] / "alembic"))
     head = scripts.get_current_head()
-    assert head == "0098_legacy_agent_sessions"
+    assert head == "0099_workspace_preferences"
+    assert scripts.get_revision(head).down_revision == "0098_legacy_agent_sessions"
     # Exercise every migration from an empty schema, including all business FK
     # dependencies, rather than substituting metadata.create_all for the baseline.
     _migrate_to(connection, scripts, "0095_knowledge_tasks")

@@ -14,10 +14,13 @@ from app.schemas.ai_workspace import (
     ArtifactOut,
     ArtifactPatch,
     EventPage,
+    MemoryEdit,
     MessageCreate,
     OptionsOut,
     ResumeCommand,
     RunOut,
+    ScheduleCreate,
+    ScheduleOut,
     SessionCreate,
     SessionDetail,
     SessionOut,
@@ -25,6 +28,7 @@ from app.schemas.ai_workspace import (
 )
 from app.schemas.permission import CallerContext
 from app.services import ai_workspace as service
+from app.services import workspace_memory, workspace_schedules
 
 
 class PrivateInputRoute(APIRoute):
@@ -185,3 +189,51 @@ async def decide_action(
             service.execute, async_sessionmaker(session.bind, expire_on_commit=False), run.id
         )
     return run
+
+
+@router.get("/memory", response_model=MemoryEdit)
+async def get_memory(
+    scope: str = Query("", max_length=80),
+    caller: CallerContext = Depends(get_caller_context),
+    session: AsyncSession = Depends(get_db),
+):
+    service.require_actor(caller)
+    return await workspace_memory.memory(session, caller, scope)
+
+
+@router.patch("/memory", response_model=MemoryEdit)
+async def save_memory(
+    body: MemoryEdit,
+    caller: CallerContext = Depends(get_caller_context),
+    session: AsyncSession = Depends(get_db),
+):
+    service.require_actor(caller)
+    return await workspace_memory.memory(session, caller, body.scope, body)
+
+
+@router.post("/schedules", response_model=ScheduleOut, status_code=201)
+async def create_schedule(
+    body: ScheduleCreate,
+    caller: CallerContext = Depends(get_caller_context),
+    session: AsyncSession = Depends(get_db),
+):
+    return await workspace_schedules.create(session, caller, body)
+
+
+@router.get("/schedules", response_model=list[ScheduleOut])
+async def list_schedules(
+    caller: CallerContext = Depends(get_caller_context), session: AsyncSession = Depends(get_db)
+):
+    service.require_actor(caller)
+    return await workspace_schedules.listing(session, caller)
+
+
+@router.delete("/schedules/{schedule_id}", status_code=204)
+async def delete_schedule(
+    schedule_id: uuid.UUID,
+    caller: CallerContext = Depends(get_caller_context),
+    session: AsyncSession = Depends(get_db),
+):
+    service.require_actor(caller)
+    await workspace_schedules.remove(session, caller, schedule_id)
+    return Response(status_code=204)

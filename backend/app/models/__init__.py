@@ -14,8 +14,10 @@ from app.models.agent_registry import AgentWhitelistRule
 from app.models.ai_workspace import (
     WorkspaceArtifact,
     WorkspaceEvent,
+    WorkspaceMemory,
     WorkspaceMessage,
     WorkspaceRun,
+    WorkspaceSchedule,
     WorkspaceSession,
 )
 from app.models.audit import AuditEvent
@@ -85,6 +87,8 @@ from app.models.weknora_defaults import WeknoraDefaultModels
 __all__ = [
     "WorkspaceArtifact",
     "WorkspaceEvent",
+    "WorkspaceMemory",
+    "WorkspaceSchedule",
     "WorkspaceMessage",
     "WorkspaceRun",
     "WorkspaceSession",

@@ -1,0 +1,97 @@
+.ai-workspace .aw-pref {
+  border-bottom: 1px solid var(--aw-line);
+}
+.ai-workspace .aw-pref summary,
+.ai-workspace .aw-pref-actions,
+.ai-workspace .aw-pref-fields .aw-pref-check,
+.ai-workspace .aw-task-plan li,
+.ai-workspace .aw-schedule {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.ai-workspace .aw-pref summary {
+  padding: 16px 0;
+  list-style: none;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ai-workspace .aw-pref summary::-webkit-details-marker {
+  display: none;
+}
+.ai-workspace .aw-pref summary svg:last-child {
+  margin-left: auto;
+  color: var(--aw-muted);
+}
+.ai-workspace .aw-pref[open] summary svg:last-child {
+  transform: rotate(90deg);
+}
+.ai-workspace .aw-pref-fields {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 0 0 18px;
+  font-size: 13px;
+}
+.ai-workspace .aw-pref-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 12px;
+}
+.ai-workspace .aw-pref-fields label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.ai-workspace .aw-pref-fields :is(select, textarea, input:not([type="checkbox"])) {
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid var(--aw-line);
+  border-radius: var(--radius-md);
+  color: var(--aw-ink);
+  background: var(--aw-canvas);
+  font: inherit;
+  resize: vertical;
+}
+.ai-workspace .aw-pref-fields input[type="checkbox"] {
+  accent-color: var(--aw-accent);
+  height: 17px;
+  width: 17px;
+}
+.ai-workspace .aw-pref-actions {
+  flex-wrap: wrap;
+}
+.ai-workspace .aw-pref small,
+.ai-workspace .aw-task-plan small,
+.ai-workspace .aw-meter {
+  display: block;
+  color: var(--aw-muted);
+  font-size: var(--text-sm);
+  line-height: 1.6;
+}
+.ai-workspace .aw-task-plan {
+  list-style: none;
+  margin: 10px 0;
+  padding: 0;
+}
+.ai-workspace .aw-task-plan li,
+.ai-workspace .aw-schedule {
+  justify-content: space-between;
+  padding: 6px 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--aw-line);
+}
+.ai-workspace .aw-task-plan small,
+.ai-workspace .aw-schedule button {
+  flex-shrink: 0;
+}
+.ai-workspace .aw-schedule a {
+  color: var(--aw-accent);
+}
+.ai-workspace .aw-meter {
+  margin: 8px 0;
+}
