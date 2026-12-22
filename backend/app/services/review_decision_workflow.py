@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db.utils import as_utc, utc_now
 from app.models.ingest import IngestTask
 from app.models.knowledge import (
     KnowledgeAsset,
@@ -35,6 +36,8 @@ from app.schemas.review import (
     ReviewActionResponse,
 )
 from app.services import audit as audit_service
+from app.services.job_execution import exclusive_execution, try_execution_lock
+from app.services.project_approval_recovery import APPROVAL_LOCK, recover_locked_approval
 from app.services.review_company_workflow import (
     _approve_company_upgrade,
     _select_company_confirmation_role,
@@ -109,6 +112,8 @@ async def approve(
                 project_id=target_project_id,
             )
             raise _denied(403, "project_ingest_review_forbidden", "仅目标项目经理可审批")
+        await recover_locked_approval(session, task)
+        claimed_at = utc_now()
         claim = await session.execute(
             update(ReviewTask)
             .where(
@@ -120,10 +125,14 @@ async def approve(
                     )
                 ),
             )
-            .values(status=ReviewTaskStatus.approving.value)
+            .values(status=ReviewTaskStatus.approving.value, updated_at=claimed_at)
             .execution_options(synchronize_session=False)
         )
-        if getattr(claim, "rowcount", 0) != 1:
+        # A previous worker may have committed failure but still own the
+        # execution lock. Do not leave a new approving row behind in that gap.
+        if getattr(claim, "rowcount", 0) != 1 or not await try_execution_lock(
+            session, APPROVAL_LOCK, review_id
+        ):
             await session.rollback()
             await audit_service.record_denied(
                 session,
@@ -152,18 +161,28 @@ async def approve(
             project_id=target_project_id,
         )
         await session.commit()
-        task = await _load_task(session, review_id)
         from app.services.workflows import project_ingest_approval
 
-        return await project_ingest_approval.execute(
-            session,
-            caller,
-            task,
-            comment,
-            trace_id,
-            storage=storage,
-            weknora=weknora,
-        )
+        # Business commits release row locks during indexing. Hold a separate
+        # ownership lock until the decision or failure is durable.
+        async with exclusive_execution(session, APPROVAL_LOCK, review_id) as owned:
+            if not owned:
+                raise _denied(409, "review_decision_conflict", "审核任务正在处理")
+            task = await _load_task(session, review_id, for_update=True)
+            if (
+                task.status != ReviewTaskStatus.approving.value
+                or as_utc(task.updated_at) != claimed_at
+            ):
+                raise _denied(409, "review_decision_conflict", "审核任务状态已变化")
+            return await project_ingest_approval.execute(
+                session,
+                caller,
+                task,
+                comment,
+                trace_id,
+                storage=storage,
+                weknora=weknora,
+            )
     if task.review_type == ReviewType.personal_to_project.value:
         if task.reviewer_user_id != caller.user_id:
             raise _denied(403, "review_action_forbidden", "只有被分配的审核人可审批")
@@ -436,6 +455,7 @@ async def reject(
                 project_id=target_project_id,
             )
             raise _denied(403, "project_ingest_review_forbidden", "仅目标项目经理可审批")
+        await recover_locked_approval(session, task)
         claim = await session.execute(
             update(ReviewTask)
             .where(
@@ -478,7 +498,9 @@ async def reject(
             decided_at=datetime.now(timezone.utc),
         )
         if task.source_ingest_task_id is not None:
-            ingest_task = await session.get(IngestTask, task.source_ingest_task_id)
+            ingest_task = await session.get(
+                IngestTask, task.source_ingest_task_id, populate_existing=True
+            )
             if ingest_task is not None:
                 ingest_task.status = "rejected"
         await audit_service.record_event(

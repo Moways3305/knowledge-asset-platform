@@ -15,13 +15,14 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 
 from fastapi import HTTPException
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.exc import TimeoutError as SQLAlchemyTimeoutError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.errors import denied as _denied  # noqa: F401
+from app.db.utils import as_utc
 from app.models.ingest import IngestTask, IngestTaskAiResult, UploadSession, UploadSessionItem
 from app.models.knowledge import (
     KnowledgeAsset,
@@ -579,23 +580,35 @@ async def approve_project_ingest_review(
 ) -> ReviewActionResponse:
     """Release a committed approval claim when validation or materialization fails."""
     review_id = review.id
+    source_id = review.source_ingest_task_id
+    claimed_at = as_utc(review.updated_at)
     try:
         return await _approve_project_ingest_review(
             session, caller, review, comment, trace_id, storage=storage, weknora=weknora
         )
-    except Exception:
+    except (Exception, asyncio.CancelledError):
         await session.rollback()
-        persisted = await session.get(ReviewTask, review_id, with_for_update=True)
-        if persisted is not None and persisted.status == ReviewTaskStatus.approving.value:
+        source = (
+            await session.get(IngestTask, source_id, with_for_update=True, populate_existing=True)
+            if source_id
+            else None
+        )
+        persisted = await session.get(
+            ReviewTask, review_id, with_for_update=True, populate_existing=True
+        )
+        if (
+            persisted is not None
+            and persisted.status == ReviewTaskStatus.approving.value
+            and as_utc(persisted.updated_at) == claimed_at
+        ):
             persisted.status = ReviewTaskStatus.approval_failed.value
             persisted.review_comment = comment
             persisted.reviewed_at = None
-            source = (
-                await session.get(IngestTask, persisted.source_ingest_task_id)
-                if persisted.source_ingest_task_id
-                else None
-            )
-            if source is not None and source.status != IngestStatus.cancelled.value:
+            if (
+                source is not None
+                and not source.cancel_requested
+                and source.status != IngestStatus.cancelled.value
+            ):
                 source.status = IngestStatus.waiting_review.value
             await audit_service.record_event(
                 session,
@@ -641,6 +654,7 @@ async def _approve_project_ingest_review(
             .where(IngestTask.id == review.source_ingest_task_id)
             .options(selectinload(IngestTask.canonical_markdown))
             .with_for_update()
+            .execution_options(populate_existing=True)
         )
     ).scalar_one_or_none()
     if task is None:
@@ -747,6 +761,10 @@ async def _approve_project_ingest_review(
 
     asset: KnowledgeAsset
     version: KnowledgeAssetVersion
+    if task.result_asset_id != review.target_asset_id or (
+        review.target_asset_id is None and task.result_version_id is not None
+    ):
+        raise _denied(409, "project_ingest_result_changed", "项目提交关联资料已变化")
     if review.target_asset_id is None:
         summary_text = (req.summary or "").strip() or (req.one_liner or "").strip()
         confidentiality = req.confidentiality_level.value
@@ -825,7 +843,6 @@ async def _approve_project_ingest_review(
         session.add(asset)
         await session.flush()
         asset.current_version_id = version.id
-        review.target_asset_id = asset.id
         task.result_asset_id = asset.id
         task.result_version_id = version.id
         version.index_status = "indexing" if weknora_enabled() else "skipped"
@@ -837,31 +854,58 @@ async def _approve_project_ingest_review(
             confidentiality=confidentiality,
         )
     else:
-        asset = (
-            await session.execute(
-                select(KnowledgeAsset).where(KnowledgeAsset.id == review.target_asset_id)
-            )
-        ).scalar_one()
-        version = (
-            await session.execute(
-                select(KnowledgeAssetVersion).where(
-                    KnowledgeAssetVersion.id == asset.current_version_id
-                )
-            )
-        ).scalar_one()
+        existing = await session.get(KnowledgeAsset, review.target_asset_id, populate_existing=True)
+        existing_version = (
+            await session.get(KnowledgeAssetVersion, task.result_version_id, populate_existing=True)
+            if task.result_version_id
+            else None
+        )
+        if (
+            existing is None
+            or existing.project_id != req.target_project_id
+            or existing.asset_status != "processing"
+            or existing_version is None
+            or existing.current_version_id != existing_version.id
+            or existing_version.asset_id != existing.id
+            or existing_version.version_status != "active"
+        ):
+            raise _denied(409, "project_ingest_result_changed", "项目提交关联版本已变化")
+        asset, version = existing, existing_version
 
-    # The review service atomically claimed this task before materialization.
-    review.status = ReviewTaskStatus.approving.value
-    review.review_comment = comment
-    review.reviewed_at = None
+    # Keep the original claim timestamp across intermediate commits. If the
+    # ownership connection is lost, a successor can approve the same version
+    # with a different timestamp while this request is waiting on the provider.
+    claimed_at = as_utc(review.updated_at)
+    attached = await session.execute(
+        update(ReviewTask)
+        .where(
+            ReviewTask.id == review.id,
+            ReviewTask.status == ReviewTaskStatus.approving.value,
+            ReviewTask.updated_at == claimed_at,
+        )
+        .values(
+            target_asset_id=asset.id,
+            review_comment=comment,
+            reviewed_at=None,
+            updated_at=claimed_at,
+        )
+        .execution_options(synchronize_session=False)
+    )
+    if getattr(attached, "rowcount", 0) != 1:
+        raise _denied(409, "review_decision_conflict", "审核任务状态已变化")
     await session.commit()
     review_id = review.id
     asset_id = asset.id
     ingest_task_id = task.id
+    version_id = version.id
 
     index_status = "skipped"
     parse_status: str | None = None
-    if weknora_enabled():
+    # A crash after the provider receipt committed must not upload the same
+    # version again. A freshly created 'indexing' row has no document yet.
+    if version.weknora_doc_id and version.index_status in {"indexed", "indexing"}:
+        index_status = version.index_status
+    elif weknora_enabled():
         try:
             index_status, parse_status = await ingest_indexing.index_confirmed_asset(
                 session,
@@ -888,9 +932,15 @@ async def _approve_project_ingest_review(
             await session.rollback()
             index_status = "index_failed"
 
-    loaded_review = await session.get(ReviewTask, review_id)
-    loaded_asset = await session.get(KnowledgeAsset, asset_id)
-    loaded_task = await session.get(IngestTask, ingest_task_id)
+    loaded_task = await session.get(
+        IngestTask, ingest_task_id, with_for_update=True, populate_existing=True
+    )
+    loaded_review = await session.get(
+        ReviewTask, review_id, with_for_update=True, populate_existing=True
+    )
+    loaded_asset = await session.get(
+        KnowledgeAsset, asset_id, with_for_update=True, populate_existing=True
+    )
     if loaded_review is None or loaded_asset is None or loaded_task is None:
         raise RuntimeError(
             "review/asset/task missing after approval: "
@@ -899,6 +949,19 @@ async def _approve_project_ingest_review(
             f"task={loaded_task is not None}"
         )
     review, asset, task = loaded_review, loaded_asset, loaded_task
+    if (
+        review.status != ReviewTaskStatus.approving.value
+        or as_utc(review.updated_at) != claimed_at
+        or review.target_asset_id != asset_id
+        or review.source_ingest_task_id != ingest_task_id
+        or task.cancel_requested
+        or task.status != IngestStatus.waiting_review.value
+        or task.result_asset_id != asset_id
+        or task.result_version_id != version_id
+        or asset.current_version_id != version_id
+        or asset.asset_status != "processing"
+    ):
+        raise _denied(409, "project_ingest_result_changed", "项目提交状态已变化")
     if index_status not in {"indexing", "indexed", "skipped"}:
         review.status = ReviewTaskStatus.approval_failed.value
         task.status = IngestStatus.waiting_review.value

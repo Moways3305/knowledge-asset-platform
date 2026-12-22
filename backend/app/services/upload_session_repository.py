@@ -52,7 +52,11 @@ async def expire_stale_tasks(
         if not task_ids:
             return 0
         stmt = stmt.where(IngestTask.id.in_(task_ids))
-    tasks = (await session.execute(stmt.with_for_update())).scalars().all()
+    tasks = (
+        await session.scalars(
+            stmt.order_by(IngestTask.id).with_for_update().execution_options(populate_existing=True)
+        )
+    ).all()
     current = now or datetime.now(timezone.utc)
     expired = 0
     for task in tasks:
@@ -114,6 +118,7 @@ async def _load_owned_session(
         select(UploadSession)
         .where(UploadSession.id == session_id, UploadSession.created_by == caller.user_id)
         .options(selectinload(UploadSession.items))
+        .execution_options(populate_existing=True)
     )
     if lock:
         stmt = stmt.with_for_update()

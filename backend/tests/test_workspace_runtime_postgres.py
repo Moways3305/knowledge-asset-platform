@@ -149,6 +149,9 @@ async def test_parallel_approval_and_workers_execute_one_effect(job_db, tools, s
 async def test_stop_wins_before_tool_lock_and_prevents_domain_write(job_db, tools, monkeypatch):
     maker, _ = job_db
     caller, sid, rid, aid, claim = await prepared(maker, status="running")
+    async with maker() as session:
+        (await session.get(WorkspaceRun, rid)).lease_until = utc_now() + timedelta(minutes=3)
+        await session.commit()
     locked, release = asyncio.Event(), asyncio.Event()
     real_journal = service.journal
 
@@ -183,15 +186,77 @@ async def test_stop_wins_before_tool_lock_and_prevents_domain_write(job_db, tool
         assert (await session.get(WorkspaceAction, aid)).status == "approved"
 
 
-async def test_expired_approved_action_recovers_and_receipt_prevents_replay(job_db, tools):
+@pytest.mark.parametrize("missing", [False, True])
+async def test_expired_approved_action_recovers_and_receipt_prevents_replay(job_db, tools, missing):
     maker, _ = job_db
-    _, _, rid, aid, _ = await prepared(maker, status="running")
+    _, _, rid, aid, claim = await prepared(maker, status="running")
+    if missing:
+        async with maker() as session:
+            (await session.get(WorkspaceRun, rid)).lease_until = None
+            await session.commit()
+    with pytest.raises(service.Stopped):
+        await service.execute_pending(maker, rid, claim)
+    for terminal in (None, "failed"):
+        with pytest.raises(service.Stopped):
+            await service.checkpoint(maker, rid, claim, "late", "late", terminal=terminal)
+    assert not tools
+    async with maker() as session:
+        assert (await session.get(WorkspaceAction, aid)).status == "approved"
+        assert await session.scalar(select(func.count()).select_from(WorkspaceArtifact)) == 0
     await service.recover(maker)
     await service.recover(maker)
     assert tools == [(aid, True)]
     async with maker() as session:
         assert (await session.get(WorkspaceRun, rid)).status == "completed"
         assert await session.scalar(select(func.count()).select_from(WorkspaceArtifact)) == 1
+
+
+async def test_lease_expiring_inside_tool_rolls_back_write_and_receipt(job_db, tools, monkeypatch):
+    maker, _ = job_db
+    _, _, rid, aid, claim = await prepared(maker, status="running")
+    deadline = utc_now() + timedelta(minutes=1)
+    async with maker() as session:
+        (await session.get(WorkspaceRun, rid)).lease_until = deadline
+        await session.commit()
+    dispatch = service.dispatch_tool
+
+    async def slow_tool(*args):
+        result = await dispatch(*args)
+        monkeypatch.setattr(service, "utc_now", lambda: deadline)
+        return result
+
+    monkeypatch.setattr(service, "dispatch_tool", slow_tool)
+    with pytest.raises(service.Stopped):
+        await service.execute_pending(maker, rid, claim)
+    assert tools == [(aid, True)]
+    async with maker() as session:
+        assert await session.scalar(select(func.count()).select_from(WorkspaceArtifact)) == 0
+        assert (await session.get(WorkspaceAction, aid)).status == "approved"
+        assert (await session.get(WorkspaceRun, rid)).runtime_state["pending_action_id"] == str(aid)
+
+
+async def test_expired_worker_cannot_discard_action_while_replanning(job_db, tools, monkeypatch):
+    maker, _ = job_db
+    _, _, rid, aid, claim = await prepared(maker, status="running")
+    deadline = utc_now() + timedelta(minutes=1)
+    async with maker() as session:
+        run = await session.get(WorkspaceRun, rid)
+        run.lease_until = deadline
+        run.runtime_state = {**run.runtime_state, "inbox": [{"role": "user", "content": "修改"}]}
+        await session.commit()
+    journal = service.journal
+
+    async def slow_journal(*args, **kwargs):
+        await journal(*args, **kwargs)
+        monkeypatch.setattr(service, "utc_now", lambda: deadline)
+
+    monkeypatch.setattr(service, "journal", slow_journal)
+    with pytest.raises(service.Stopped):
+        await service.execute_pending(maker, rid, claim)
+    async with maker() as session:
+        assert (await session.get(WorkspaceAction, aid)).status == "approved"
+        assert (await session.get(WorkspaceRun, rid)).runtime_state["pending_action_id"] == str(aid)
+    assert not tools
 
 
 async def test_workers_claim_schedule_once(job_db, tools):

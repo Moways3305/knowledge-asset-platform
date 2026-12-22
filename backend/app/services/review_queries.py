@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.models.identity import Project, ProjectMember
+from app.models.ingest import IngestTask
 from app.models.knowledge import KnowledgeAsset
 from app.models.review import CompanyAssetReviewDecision, ReviewTask
 from app.schemas.enums import MemberStatus, ProjectRole, ReviewType
@@ -63,7 +64,16 @@ async def load_task(
         .options(selectinload(ReviewTask.evidence_links))
     )
     if for_update:
-        stmt = stmt.with_for_update()
+        # Cancellation locks the upload, its ingest tasks, then their reviews.
+        # Lock just the source first. A join FOR UPDATE without OF would also
+        # lock the review, in a planner-dependent order.
+        await session.scalar(
+            select(IngestTask.id)
+            .join(ReviewTask, ReviewTask.source_ingest_task_id == IngestTask.id)
+            .where(ReviewTask.id == review_id)
+            .with_for_update(of=IngestTask)
+        )
+        stmt = stmt.with_for_update().execution_options(populate_existing=True)
     task = (await session.execute(stmt)).scalar_one_or_none()
     if task is None:
         raise HTTPException(
