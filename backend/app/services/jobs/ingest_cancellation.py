@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import Update, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -18,6 +18,22 @@ from app.services.job_execution import try_execution_lock
 from app.services.storage import LocalFileStorage, StorageError
 
 _logger = logging.getLogger(__name__)
+
+
+def dispatch_failure_update(task_id: uuid.UUID, attempt: int, retry: int) -> Update:
+    """Only fail the unpublished attempt, never a cancellation or a newer worker claim."""
+    return (
+        update(IngestTask)
+        .where(
+            IngestTask.id == task_id,
+            IngestTask.status == IngestStatus.processing.value,
+            IngestTask.cancel_requested.is_(False),
+            IngestTask.result_asset_id.is_(None),
+            IngestTask.processing_attempt == attempt,
+            IngestTask.retry_count == retry,
+        )
+        .values(status=IngestStatus.failed.value)
+    )
 
 
 def _mark_cancelled(task: IngestTask) -> None:

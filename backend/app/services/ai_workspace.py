@@ -17,7 +17,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.core.config import get_settings
 from app.core.personal_information import redact_personal_information as redact
-from app.db.utils import utc_now
+from app.db.utils import as_utc, utc_now
 from app.models.ai_workspace import (
     WorkspaceAction,
     WorkspaceArtifact,
@@ -501,6 +501,20 @@ class Stopped(Exception):
     """A lost lease, removed session or cancellation must never publish a result."""
 
 
+def _require_live_lease(deadline):
+    expires = as_utc(deadline)
+    if expires is None or expires <= utc_now():
+        raise Stopped()
+
+
+async def _commit_worker(session, deadline):
+    # Flushing the tool, receipt and journal can itself wait on other rows.
+    # Validate the original lease even when the transition clears or renews it.
+    await session.flush()
+    _require_live_lease(deadline)
+    await session.commit()
+
+
 async def checkpoint(
     maker,
     run_id,
@@ -512,48 +526,24 @@ async def checkpoint(
     error=None,
 ):
     async with maker() as session:
-        run = await session.get(WorkspaceRun, run_id)
-        if not run:
-            raise Stopped()
-        locked = await session.execute(
-            update(WorkspaceSession)
-            .where(
-                WorkspaceSession.id == run.session_id,
-                WorkspaceSession.active_run_id == run_id,
-            )
-            .values(updated_at=utc_now())
-        )
-        if locked.rowcount != 1:
-            raise Stopped()
-        changed = await session.execute(
-            update(WorkspaceRun)
-            .where(
-                WorkspaceRun.id == run_id,
-                WorkspaceRun.claim == claim,
-                WorkspaceRun.status == "running",
-            )
-            .execution_options(synchronize_session=False)
-            .values(
-                status=terminal or "running",
-                error_code=error,
-                lease_until=None if terminal else utc_now() + timedelta(minutes=3),
-                claim=None if terminal else claim,
-                finished_at=utc_now() if terminal else None,
-            )
-        )
-        if changed.rowcount != 1:
-            raise Stopped()
+        run = await _lock_active_run(session, run_id, claim)
+        deadline = run.lease_until
+        run.status = terminal or "running"
+        run.error_code = error
+        run.lease_until = None if terminal else utc_now() + timedelta(minutes=3)
+        run.finished_at = utc_now() if terminal else None
         if terminal:
+            run.claim = None
             await session.execute(
                 update(WorkspaceSession)
                 .where(WorkspaceSession.id == run.session_id)
                 .values(active_run_id=None)
             )
         await journal(session, run.session_id, run.id, kind, label)
-        await session.commit()
+        await _commit_worker(session, deadline)
 
 
-async def locked_run(session, run_id, claim=None):
+async def _lock_active_run(session, run_id, claim, *, user_decision=False):
     """All mutations serialize session -> run, including approval, stop and tools."""
     run = await session.get(WorkspaceRun, run_id)
     if not run:
@@ -574,8 +564,17 @@ async def locked_run(session, run_id, claim=None):
         .with_for_update()
         .execution_options(populate_existing=True)
     )
-    if claim is not None and (run.claim != claim or run.status != "running"):
+    if not run:
         raise Stopped()
+    if not user_decision:
+        if claim is None or run.claim != claim or run.status != "running":
+            raise Stopped()
+        _require_live_lease(run.lease_until)
+    return run
+
+
+async def locked_run(session, run_id, claim, *, user_decision=False):
+    run = await _lock_active_run(session, run_id, claim, user_decision=user_decision)
     conversation = await session.get(WorkspaceSession, run.session_id)
     caller = await actor_context(session, conversation.user_id, conversation.role)
     require_actor(caller)
@@ -721,7 +720,7 @@ async def decide_action(session, caller, session_id, run_id, action_id, command)
             and await registry.sources_available(session, caller, action.source_refs or [])
             else None,
         )
-    run, _, _ = await locked_run(session, run_id)
+    run, _, _ = await locked_run(session, run_id, None, user_decision=True)
     state = dict(run.runtime_state or {})
     record_control(state, command.request_id, control_signature(str(action_id), command.decision))
     if run.status != "awaiting_confirmation" or action.status != "awaiting_confirmation":
@@ -817,8 +816,9 @@ async def runtime_snapshot(maker, run_id, claim):
         if state.get("skill") in workspace_planning.SKILLS:
             guidance += workspace_planning.SKILLS[state["skill"]]
         run.runtime_state = state
+        deadline = run.lease_until
         run.lease_until = utc_now() + timedelta(minutes=3)
-        await session.commit()
+        await _commit_worker(session, deadline)
         history = workspace_memory.compact(
             state["transcript"], run.instruction, state.get("user_conditions", [])
         )
@@ -861,10 +861,11 @@ async def runtime_snapshot(maker, run_id, claim):
 async def save_decision(maker, run_id, claim, result, input_version):
     async with maker() as session:
         run, conversation, caller = await locked_run(session, run_id, claim)
+        deadline = run.lease_until
         state = dict(run.runtime_state or {})
         if input_version != state.get("input_version", 0):
             await journal(session, run.session_id, run_id, "replanning", "正在结合补充条件调整任务")
-            await session.commit()
+            await _commit_worker(session, deadline)
             return False
         tool_key = result.get("action")
         if tool_key == "answer":
@@ -915,7 +916,7 @@ async def save_decision(maker, run_id, claim, result, input_version):
             await journal(
                 session, run.session_id, run_id, "completed", "本次任务结果已保存", message=message
             )
-            await session.commit()
+            await _commit_worker(session, deadline)
             return True
         tools = registry.tools_for(conversation.agent_key)
         definition = tools.get(tool_key)
@@ -960,7 +961,7 @@ async def save_decision(maker, run_id, claim, result, input_version):
                 "waiting",
                 "检测到重复动作，已暂停。请补充要求或继续任务",
             )
-            await session.commit()
+            await _commit_worker(session, deadline)
             return True
         state["recent_tools"] = [*recent[-4:], signature]
         action = WorkspaceAction(
@@ -990,7 +991,7 @@ async def save_decision(maker, run_id, claim, result, input_version):
             state["pending_signature"] = signature
         run.runtime_state = state
         await journal(session, run.session_id, run_id, "tool_planned", definition.label)
-        await session.commit()
+        await _commit_worker(session, deadline)
         return False
 
 
@@ -1129,6 +1130,7 @@ async def execute_pending(maker, run_id, claim):
     research = await prepare_research(maker, run_id, claim)
     async with maker() as session:
         run, conversation, caller = await locked_run(session, run_id, claim)
+        deadline = run.lease_until
         state = dict(run.runtime_state or {})
         action_id = state.get("pending_action_id")
         if not action_id:
@@ -1166,7 +1168,7 @@ async def execute_pending(maker, run_id, claim):
                 "replanning",
                 "资料已变化，旧动作未执行，正在重新核对",
             )
-            await session.commit()
+            await _commit_worker(session, deadline)
             return False
         if action.status in {"planned", "approved"} and state.get("inbox"):
             action.status = "rejected"
@@ -1180,18 +1182,19 @@ async def execute_pending(maker, run_id, claim):
             await journal(
                 session, run.session_id, run_id, "replanning", "正在按补充条件重新安排未执行的动作"
             )
-            await session.commit()
+            await _commit_worker(session, deadline)
             return False
         # Stop/resume must never bypass a previously requested confirmation.
         if action.status == "awaiting_confirmation":
             run.status, run.claim, run.lease_until = "awaiting_confirmation", None, None
-            await session.commit()
+            await _commit_worker(session, deadline)
             return True
         if action.status not in {"planned", "approved", "waiting"}:
             state.pop("pending_action_id", None)
             run.runtime_state = state
-            await session.commit()
+            await _commit_worker(session, deadline)
             return False
+        _require_live_lease(deadline)
         try:
             async with session.begin_nested():
                 if action.tool in EXTERNAL_READS:
@@ -1292,7 +1295,7 @@ async def execute_pending(maker, run_id, claim):
                 )
         action.updated_at = utc_now()
         run.runtime_state = state
-        await session.commit()
+        await _commit_worker(session, deadline)
         return run.status != "running"
 
 
@@ -1315,7 +1318,7 @@ async def infer(
             if (current.runtime_state or {}).get(
                 "input_version", 0
             ) != input_version or not await registry.sources_available(session, live, extra_refs):
-                await session.commit()
+                await _commit_worker(session, current.lease_until)
                 return None
             fresh = await resolve_generation_llm_client(
                 session, model_ref=backup if fallback else run.model_ref
@@ -1351,8 +1354,9 @@ async def infer(
                 await journal(
                     session, run.session_id, run.id, "model_fallback", "本轮使用已配置的备用模型"
                 )
+            deadline = current.lease_until
             current.lease_until = utc_now() + timedelta(minutes=3)
-            await session.commit()
+            await _commit_worker(session, deadline)
             return valid
 
     return await workspace_inference.decide(
@@ -1399,7 +1403,7 @@ async def review(maker, run, claim, result, input_version):
             await journal(
                 session, current.session_id, current.id, "revision", "复核发现待核实内容，正在修订"
             )
-        await session.commit()
+        await _commit_worker(session, current.lease_until)
     return None
 
 
@@ -1436,6 +1440,7 @@ async def execute(maker, run_id):
             if run.step_count >= run.max_steps:
                 async with maker() as session:
                     current, _, _ = await locked_run(session, run_id, claim)
+                    deadline = current.lease_until
                     current.status, current.claim, current.lease_until = "waiting", None, None
                     current.runtime_state = {
                         **current.runtime_state,
@@ -1448,7 +1453,7 @@ async def execute(maker, run_id):
                         "waiting",
                         "本轮执行额度已用完，可继续任务或补充条件",
                     )
-                    await session.commit()
+                    await _commit_worker(session, deadline)
                 return
             await checkpoint(
                 maker, run_id, claim, "model_started", "正在根据目标与工具结果决定下一步"
@@ -1494,18 +1499,15 @@ async def recover(maker):
     """Reclaim expired workers and observe due external tasks from durable state."""
 
     cutoff = utc_now()
+    due = or_(
+        (WorkspaceRun.status == "running")
+        & or_(WorkspaceRun.lease_until.is_(None), WorkspaceRun.lease_until <= cutoff),
+        (WorkspaceRun.status == "waiting") & (WorkspaceRun.next_wake_at <= cutoff),
+    )
     async with maker() as session:
         candidates = list(
             await session.scalars(
-                select(WorkspaceRun.id)
-                .where(
-                    or_(
-                        (WorkspaceRun.status == "running") & (WorkspaceRun.lease_until < cutoff),
-                        (WorkspaceRun.status == "waiting") & (WorkspaceRun.next_wake_at <= cutoff),
-                    )
-                )
-                .order_by(WorkspaceRun.created_at)
-                .limit(20)
+                select(WorkspaceRun.id).where(due).order_by(WorkspaceRun.created_at).limit(20)
             )
         )
     for run_id in candidates:
@@ -1524,13 +1526,7 @@ async def recover(maker):
                 continue
             changed = await session.execute(
                 update(WorkspaceRun)
-                .where(
-                    WorkspaceRun.id == run_id,
-                    or_(
-                        (WorkspaceRun.status == "running") & (WorkspaceRun.lease_until < cutoff),
-                        (WorkspaceRun.status == "waiting") & (WorkspaceRun.next_wake_at <= cutoff),
-                    ),
-                )
+                .where(WorkspaceRun.id == run_id, due)
                 .execution_options(synchronize_session=False)
                 .values(status="queued", claim=None, lease_until=None, next_wake_at=None)
             )

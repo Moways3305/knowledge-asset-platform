@@ -41,6 +41,7 @@ async def claim_failed_item_retry(
         IngestTask.id == task_id,
         IngestTask.created_by == owner_id,
         IngestTask.status == IngestStatus.failed.value,
+        IngestTask.cancel_requested.is_(False),
     ]
     if expected_error_type is not None:
         task_where.append(IngestTask.error_type == expected_error_type)

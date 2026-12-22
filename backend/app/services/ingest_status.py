@@ -30,6 +30,7 @@ from app.services import error_catalog, indexing
 from app.services import knowledge as knowledge_service
 from app.services.desensitization import DesensitizationEngine
 from app.services.ingest_review_state import effective_status
+from app.services.jobs.ingest_cancellation import dispatch_failure_update
 from app.services.llm_client import LLMClient, NullLLMClient, safe_llm_diagnostic
 from app.services.storage import LocalFileStorage
 from app.services.weknora_client import NullWeKnoraClient, WeKnoraClient
@@ -184,6 +185,7 @@ async def _load_context(
         await session.execute(
             select(IngestTask)
             .where(IngestTask.id == task_id)
+            .execution_options(populate_existing=True)
             .options(
                 selectinload(IngestTask.ai_result),
                 selectinload(IngestTask.canonical_markdown),
@@ -568,6 +570,7 @@ async def retry_task(
         return current
 
     task = ctx.task
+    attempt = task.processing_attempt
     if task.status == IngestStatus.failed.value and task.error_type == "processing_timeout":
         inspection = storage.inspect(task.source_file_ref)
         if not inspection.available:  # defensive: the preflight above already converges this case
@@ -610,6 +613,7 @@ async def retry_task(
             project_id=task.target_project_id,
         )
         await session.commit()
+        retry = task.retry_count
         try:
             await enqueue_ingest_processing(
                 session,
@@ -627,16 +631,16 @@ async def retry_task(
                 include_summary=False,
                 task_id=str(task.id),
             )
-            await session.execute(
-                update(IngestTask)
-                .where(IngestTask.id == task.id, IngestTask.status == IngestStatus.processing.value)
-                .values(
-                    status=IngestStatus.failed.value,
+            changed = await session.execute(
+                dispatch_failure_update(task_id, attempt, retry).values(
                     processing_stage="failed",
                     error_type="processing_timeout",
                     error_message="恢复任务暂时无法排队。",
                 )
             )
+            if not getattr(changed, "rowcount", 0):
+                await session.rollback()
+                return await get_task_status(session, caller, task_id, storage=storage)
             await audit_service.record_event(
                 session,
                 caller=caller,
@@ -726,8 +730,11 @@ async def retry_task(
                 include_summary=False,
                 task_id=str(task.id),
             )
-            task.status = IngestStatus.failed.value
-            task.processing_stage = "content_generation_failed"
+            await session.execute(
+                dispatch_failure_update(task_id, attempt, 0).values(
+                    processing_stage="content_generation_failed"
+                )
+            )
             await session.commit()
     elif task.status == IngestStatus.failed.value and task.processing_stage == "ocr_failed":
         claim = await session.execute(
@@ -752,6 +759,7 @@ async def retry_task(
         )
         await session.commit()
         if getattr(claim, "rowcount", 0) == 1:
+            retry = task.retry_count
             try:
                 await enqueue_ingest_processing(
                     session,
@@ -766,10 +774,7 @@ async def retry_task(
                     _logger, "ingest_ocr_manual_retry_failed", exc, include_summary=False
                 )
                 await session.execute(
-                    update(IngestTask)
-                    .where(IngestTask.id == task.id)
-                    .values(
-                        status=IngestStatus.failed.value,
+                    dispatch_failure_update(task_id, attempt, retry).values(
                         processing_stage="ocr_failed",
                         error_type="ocr_enqueue_failed",
                         error_message="OCR 重试未发起，请稍后再试。",
@@ -792,6 +797,7 @@ async def retry_task(
             update(IngestTask)
             .where(
                 IngestTask.id == task.id,
+                IngestTask.cancel_requested.is_(False),
                 IngestTask.status.in_({IngestStatus.failed.value, IngestStatus.processing.value}),
                 IngestTask.error_type.in_(
                     {
@@ -843,10 +849,13 @@ async def retry_task(
                 include_summary=False,
                 task_id=str(task.id),
             )
-            task.status = IngestStatus.failed.value
-            task.processing_stage = None
-            task.error_type = "processing_error"
-            task.error_message = "入库处理失败（详见审计）"
+            await session.execute(
+                dispatch_failure_update(task_id, attempt, 0).values(
+                    processing_stage=None,
+                    error_type="processing_error",
+                    error_message="入库处理失败（详见审计）",
+                )
+            )
             await session.commit()
     elif ctx.asset is not None and ctx.version is not None:
         if (
@@ -929,6 +938,7 @@ async def resume_waiting_generation_tasks(
             .where(
                 IngestTask.id == task_id,
                 IngestTask.status == IngestStatus.failed.value,
+                IngestTask.cancel_requested.is_(False),
                 IngestTask.processing_stage == "waiting_generation_config",
             )
             .values(
@@ -937,9 +947,11 @@ async def resume_waiting_generation_tasks(
                 error_type=None,
                 error_message=None,
             )
+            .returning(IngestTask.processing_attempt, IngestTask.retry_count)
         )
+        counters = claim.one_or_none()
         await session.commit()
-        if getattr(claim, "rowcount", 0) != 1:
+        if counters is None:
             continue
         try:
             await enqueue_ingest_processing(
@@ -959,10 +971,9 @@ async def resume_waiting_generation_tasks(
                 task_id=str(task_id),
             )
             await session.execute(
-                update(IngestTask)
-                .where(IngestTask.id == task_id)
-                .values(
-                    status=IngestStatus.failed.value,
+                dispatch_failure_update(
+                    task_id, counters.processing_attempt, counters.retry_count
+                ).values(
                     processing_stage="content_generation_failed",
                     error_type="queue_unavailable",
                     error_message="内容生成恢复任务暂时无法排队。",

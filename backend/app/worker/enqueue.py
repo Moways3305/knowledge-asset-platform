@@ -14,7 +14,6 @@ from __future__ import annotations
 import logging
 import uuid
 
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import get_settings
@@ -72,30 +71,32 @@ async def enqueue_ingest_processing(
     from app.models.ingest import IngestTask
     from app.worker.tasks.ingest import process_ingest_upload
 
-    task = (
-        await session.execute(select(IngestTask).where(IngestTask.id == task_id))
-    ).scalar_one_or_none()
+    task = await session.get(IngestTask, task_id, with_for_update=True, populate_existing=True)
+    if task is None or task.cancel_requested or task.status != "processing":
+        status = (
+            "not_found" if task is None else "cancelled" if task.cancel_requested else task.status
+        )
+        await session.commit()
+        return status
     settings = get_settings()
     queue = ingest_processing_queue(
         settings,
-        file_name=task.source_file_name if task else None,
-        mime_type=task.source_file_mime_type if task else None,
-        processing_stage=task.processing_stage if task else None,
+        file_name=task.source_file_name,
+        mime_type=task.source_file_mime_type,
+        processing_stage=task.processing_stage,
     )
-    if task is not None:
-        task.status = "processing"
-        task.processing_stage = (
-            "ocr_queued"
-            if queue == settings.celery_ocr_queue
-            and is_ocr_candidate(
-                file_name=task.source_file_name,
-                mime_type=task.source_file_mime_type,
-            )
-            else task.processing_stage
-            if is_content_generation_stage(task.processing_stage)
-            else "text_extraction"
+    task.processing_stage = (
+        "ocr_queued"
+        if queue == settings.celery_ocr_queue
+        and is_ocr_candidate(
+            file_name=task.source_file_name,
+            mime_type=task.source_file_mime_type,
         )
-        await session.commit()
+        else task.processing_stage
+        if is_content_generation_stage(task.processing_stage)
+        else "text_extraction"
+    )
+    await session.commit()
     process_ingest_upload.apply_async(args=[str(task_id), trace_id], queue=queue)
     return "processing"
 

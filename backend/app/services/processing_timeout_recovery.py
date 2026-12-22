@@ -32,6 +32,7 @@ from app.schemas.ingest_recovery import (
 from app.schemas.permission import CallerContext
 from app.services import audit as audit_service
 from app.services.desensitization import DesensitizationEngine
+from app.services.jobs.ingest_cancellation import dispatch_failure_update
 from app.services.llm_client import LLMClient, NullLLMClient
 from app.services.storage import LocalFileStorage
 from app.worker.enqueue import enqueue_ingest_processing
@@ -251,6 +252,7 @@ async def _candidate_tasks(session: AsyncSession, task_id: uuid.UUID | None) -> 
         .where(
             IngestTask.source == "path_b_upload",
             IngestTask.status == IngestStatus.failed.value,
+            IngestTask.cancel_requested.is_(False),
             IngestTask.error_type == "processing_timeout",
             IngestTask.result_asset_id.is_(None),
         )
@@ -282,11 +284,13 @@ async def _next_batch_time(session: AsyncSession) -> datetime | None:
 async def _mark_unavailable(session: AsyncSession, task_ids: list[uuid.UUID]) -> None:
     if not task_ids:
         return
-    await session.execute(
+    claimed = await session.scalars(
         update(IngestTask)
         .where(
             IngestTask.id.in_(task_ids),
             IngestTask.status == IngestStatus.failed.value,
+            IngestTask.cancel_requested.is_(False),
+            IngestTask.result_asset_id.is_(None),
             IngestTask.error_type == "processing_timeout",
         )
         .values(
@@ -294,10 +298,18 @@ async def _mark_unavailable(session: AsyncSession, task_ids: list[uuid.UUID]) ->
             error_type="source_file_unavailable",
             error_message="源文件不可用，请重新上传。",
         )
+        .returning(IngestTask.id)
     )
+    # A cancellation or retry may have committed during storage inspection.
+    updated_ids = claimed.all()
+    if not updated_ids:
+        return
     await session.execute(
         update(UploadSessionItem)
-        .where(UploadSessionItem.ingest_task_id.in_(task_ids))
+        .where(
+            UploadSessionItem.ingest_task_id.in_(updated_ids),
+            UploadSessionItem.status != "cancelled",
+        )
         .values(
             status="failed",
             safe_error_code="source_file_unavailable",
@@ -429,6 +441,7 @@ async def _recover_once(
                 IngestTask.id == task.id,
                 IngestTask.source == "path_b_upload",
                 IngestTask.status == IngestStatus.failed.value,
+                IngestTask.cancel_requested.is_(False),
                 IngestTask.error_type == "processing_timeout",
                 IngestTask.result_asset_id.is_(None),
             )
@@ -451,12 +464,10 @@ async def _recover_once(
             continue
         claimed += 1
         await session.commit()
+        failure = dispatch_failure_update(task.id, task.processing_attempt, task.retry_count)
         if lease_lost is not None and lease_lost.is_set():
             await session.execute(
-                update(IngestTask)
-                .where(IngestTask.id == task.id, IngestTask.status == IngestStatus.processing.value)
-                .values(
-                    status=IngestStatus.failed.value,
+                failure.values(
                     processing_stage="failed",
                     error_type="processing_timeout",
                     error_message="恢复租约已失效，请稍后重试。",
@@ -474,16 +485,16 @@ async def _recover_once(
                 trace_id=trace_id,
             )
         except Exception:
-            await session.execute(
-                update(IngestTask)
-                .where(IngestTask.id == task.id, IngestTask.status == IngestStatus.processing.value)
-                .values(
-                    status=IngestStatus.failed.value,
+            changed = await session.execute(
+                failure.values(
                     processing_stage="failed",
                     error_type="processing_timeout",
                     error_message="恢复任务暂时无法排队。",
                 )
             )
+            if not getattr(changed, "rowcount", 0):
+                await session.commit()
+                break
             await audit_service.record_event(
                 session,
                 caller=caller,

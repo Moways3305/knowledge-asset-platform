@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import logging
+
+from app.core.logging import safe_log_exception
 from app.services.storage import get_storage
 from app.worker.celery_app import celery_app
 from app.worker.runtime import run_task
@@ -9,9 +12,22 @@ from app.worker.runtime import run_task
 
 async def _scan(maker):
     from app.services.jobs.ingest_recovery import recover_stale_tasks
+    from app.services.project_approval_recovery import recover_interrupted_approvals
 
     async with maker() as session:
-        return await recover_stale_tasks(session, get_storage())
+        summary = await recover_stale_tasks(session, get_storage())
+    # A separate scan must never prevent dispatch of already-claimed uploads.
+    try:
+        async with maker() as session:
+            await recover_interrupted_approvals(session)
+    except Exception as exc:
+        safe_log_exception(
+            logging.getLogger(__name__),
+            "project_approval_recovery_failed",
+            exc,
+            include_summary=False,
+        )
+    return summary
 
 
 @celery_app.task(name="ingest.recover_orphans")

@@ -22,7 +22,10 @@ from app.services import audit as audit_service
 from app.services.desensitization import DesensitizationEngine
 from app.services.ingest_review_state import reviews_by_task
 from app.services.ingest_status import pending_task_status
-from app.services.jobs.ingest_cancellation import mark_stopped_task_cancelled
+from app.services.jobs.ingest_cancellation import (
+    dispatch_failure_update,
+    mark_stopped_task_cancelled,
+)
 from app.services.llm_client import LLMClient, NullLLMClient
 from app.services.storage import LocalFileStorage
 from app.services.upload_session_commands import RetryClaimConflict, claim_failed_item_retry
@@ -46,22 +49,68 @@ async def _reconcile_and_promote(
     desensitizer: DesensitizationEngine,
     trace_id: str,
 ) -> None:
+    # No ORM objects survive the broker boundary. Eager execution may commit
+    # several times, and a late response may arrive after cancel or retry.
+    while pending := await _claim_window(session, session_id, caller, trace_id):
+        for task_id, attempt, retry in pending:
+            try:
+                await enqueue_ingest_processing(
+                    session,
+                    task_id,
+                    storage=storage,
+                    llm=llm,
+                    desensitizer=desensitizer,
+                    trace_id=trace_id,
+                )
+            except Exception:
+                await session.rollback()
+                await _fail_dispatch(session, task_id, attempt, retry)
+                await session.commit()
+
+
+async def _fail_dispatch(
+    session: AsyncSession, task_id: uuid.UUID, attempt: int, retry: int, *, stage: str | None = None
+) -> bool:
+    changed = await session.execute(
+        dispatch_failure_update(task_id, attempt, retry)
+        .values(
+            processing_stage=stage if stage is not None else IngestTask.processing_stage,
+            error_type="queue_unavailable",
+            error_message="处理任务暂时无法排队",
+        )
+        .execution_options(synchronize_session=False)
+    )
+    return getattr(changed, "rowcount", 0) == 1
+
+
+async def _claim_window(
+    session: AsyncSession, session_id: uuid.UUID, caller: CallerContext, trace_id: str
+) -> list[tuple[uuid.UUID, int, int]]:
     value = await _load_owned_session(session, caller, session_id, lock=True)
     if value.status == "cancelled":
-        return
+        return []
     task_ids = [item.ingest_task_id for item in value.items if item.ingest_task_id]
-    await expire_stale_tasks(
+    expired = await expire_stale_tasks(
         session,
         caller,
         task_ids=task_ids,
         trace_id=trace_id,
     )
-    value = await _load_owned_session(session, caller, session_id, lock=True)
+    if expired:
+        # Expiry committed its updates and released the session lock.
+        value = await _load_owned_session(session, caller, session_id, lock=True)
+        if value.status == "cancelled":
+            return []
+        task_ids = [item.ingest_task_id for item in value.items if item.ingest_task_id]
     tasks = (
         {
             task.id: task
             for task in (
-                await session.execute(select(IngestTask).where(IngestTask.id.in_(task_ids)))
+                await session.execute(
+                    select(IngestTask)
+                    .where(IngestTask.id.in_(task_ids))
+                    .execution_options(populate_existing=True)
+                )
             ).scalars()
         }
         if task_ids
@@ -78,6 +127,8 @@ async def _reconcile_and_promote(
                     item.safe_error_message = (
                         "文件处理超过安全时限且近期无活动；请重试或移除"
                         if task.error_type == "processing_timeout"
+                        else "处理任务暂时无法排队，请重试"
+                        if task.error_type == "queue_unavailable"
                         else "解析进程被终止或达到内存限制，原件已保留；请管理员检查资源后重试"
                         if task.error_type
                         in {"extraction_process_terminated", "extraction_memory_limit"}
@@ -110,6 +161,7 @@ async def _reconcile_and_promote(
         and item.ingest_task_id
         and not tasks[item.ingest_task_id].cancel_requested
     ][:available]
+    pending = []
     for item in promote_items:
         task_id = item.ingest_task_id
         if task_id is None:
@@ -118,57 +170,14 @@ async def _reconcile_and_promote(
         task.status = IngestStatus.processing.value
         task.processing_stage = "upload_saved"
         item.status = "processing"
-    if promote_items:
-        await session.commit()
-
-    for item in promote_items:
-        task_id = item.ingest_task_id
-        if task_id is None:
-            continue
-        try:
-            result = await enqueue_ingest_processing(
-                session,
-                task_id,
-                storage=storage,
-                llm=llm,
-                desensitizer=desensitizer,
-                trace_id=trace_id,
-            )
-            item.status = (
-                "awaiting_confirmation"
-                if result == IngestStatus.pending_confirmation.value
-                else "failed"
-                if result == IngestStatus.failed.value
-                else "processing"
-            )
-            if item.status != "failed":
-                item.safe_error_code = None
-                item.safe_error_message = None
-        except Exception:
-            task = tasks[task_id]
-            task.status = IngestStatus.failed.value
-            task.error_type = "queue_unavailable"
-            task.error_message = "处理任务暂时无法排队"
-            item.status = "failed"
-            item.safe_error_code = "queue_unavailable"
-            item.safe_error_message = "处理任务暂时无法排队，请重试"
+        pending.append((task_id, task.processing_attempt, task.retry_count))
     value.status = (
         "completed"
         if all(item.status in _TERMINAL_ITEM_STATES for item in value.items)
         else "active"
     )
     await session.commit()
-
-    if promote_items and all(item.status in _TERMINAL_ITEM_STATES for item in promote_items):
-        await _reconcile_and_promote(
-            session,
-            session_id,
-            caller,
-            storage=storage,
-            llm=llm,
-            desensitizer=desensitizer,
-            trace_id=trace_id,
-        )
+    return pending
 
 
 async def get_session(
@@ -254,7 +263,7 @@ async def retry_item(
     desensitizer: DesensitizationEngine,
     trace_id: str,
 ) -> UploadSessionResponse:
-    value = await _load_owned_session(session, caller, session_id)
+    value = await _load_owned_session(session, caller, session_id, lock=True)
     if value.status == "cancelled":
         raise _denied(409, "upload_session_cancelled", "上传会话已取消")
     item = next((candidate for candidate in value.items if candidate.id == item_id), None)
@@ -266,6 +275,8 @@ async def retry_item(
         await session.execute(
             select(IngestTask)
             .where(IngestTask.id == item.ingest_task_id, IngestTask.created_by == caller.user_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
             .options(
                 selectinload(IngestTask.ai_result), selectinload(IngestTask.canonical_markdown)
             )
@@ -337,6 +348,8 @@ async def retry_item(
         )
     except RetryClaimConflict:
         raise _denied(409, "upload_item_not_retryable", "该文件已被处理或正在重试") from None
+    task_id, project_id = task.id, task.target_project_id
+    attempt, retry = task.processing_attempt, task.retry_count
     try:
         if is_processing_timeout:
             await audit_service.record_event(
@@ -388,26 +401,22 @@ async def retry_item(
     except Exception:
         await session.rollback()
         failure_stage = "ocr_failed" if resume_stage == "ocr_queued" else resume_stage
-        await session.execute(
-            update(IngestTask)
-            .where(IngestTask.id == task.id, IngestTask.status == IngestStatus.processing.value)
-            .values(
-                status=IngestStatus.failed.value,
-                processing_stage=failure_stage,
-                error_type="queue_unavailable",
-                error_message="处理任务暂时无法排队",
+        failed = await _fail_dispatch(session, task_id, attempt, retry, stage=failure_stage)
+        if failed:
+            await session.execute(
+                update(UploadSessionItem)
+                .where(
+                    UploadSessionItem.id == item_id,
+                    UploadSessionItem.ingest_task_id == task_id,
+                    UploadSessionItem.status == "processing",
+                )
+                .values(
+                    status="failed",
+                    safe_error_code="queue_unavailable",
+                    safe_error_message="处理任务暂时无法排队，请重试",
+                )
             )
-        )
-        await session.execute(
-            update(UploadSessionItem)
-            .where(UploadSessionItem.id == item.id, UploadSessionItem.status == "processing")
-            .values(
-                status="failed",
-                safe_error_code="queue_unavailable",
-                safe_error_message="处理任务暂时无法排队，请重试",
-            )
-        )
-        if is_processing_timeout:
+        if failed and is_processing_timeout:
             await audit_service.record_event(
                 session,
                 caller=caller,
@@ -415,9 +424,9 @@ async def retry_item(
                 action=AuditAction.ingest_timeout_recovery_enqueue_failed.value,
                 trace_id=trace_id,
                 target_type="ingest_task",
-                target_id=task.id,
+                target_id=task_id,
                 extra={"scope": "upload_session", "reason": "queue_unavailable"},
-                project_id=task.target_project_id,
+                project_id=project_id,
             )
         await session.commit()
     session.expire_all()
@@ -498,7 +507,11 @@ async def cancel_session(
             task.id: task
             for task in (
                 await session.execute(
-                    select(IngestTask).where(IngestTask.id.in_(task_ids)).with_for_update()
+                    select(IngestTask)
+                    .where(IngestTask.id.in_(task_ids))
+                    .order_by(IngestTask.id)
+                    .with_for_update()
+                    .execution_options(populate_existing=True)
                 )
             ).scalars()
         }
@@ -511,7 +524,9 @@ async def cancel_session(
             await session.execute(
                 select(ReviewTask)
                 .where(ReviewTask.source_ingest_task_id.in_(cancellable_task_ids))
+                .order_by(ReviewTask.id)
                 .with_for_update()
+                .execution_options(populate_existing=True)
             )
         )
         .scalars()
@@ -546,7 +561,11 @@ async def cancel_session(
         task = tasks.get(item.ingest_task_id) if item.ingest_task_id else None
         if item.status == "cancelled":
             continue
-        if task is not None and task.result_asset_id is None:
+        if (
+            task is not None
+            and task.result_asset_id is None
+            and task.status != IngestStatus.rejected.value
+        ):
             before_status = task.status
             task.cancel_requested = True
             if task.status != IngestStatus.processing.value:
@@ -568,8 +587,8 @@ async def cancel_session(
                 project_id=task.target_project_id,
             )
         elif task is not None:
-            # Confirmation and cancellation serialize on the task row lock. Once
-            # an asset exists, that result won the race and must remain completed.
+            # A committed approval or rejection won the race. Preserve its
+            # decision and the matching source task.
             item.status = "completed"
             item.safe_error_code = None
             item.safe_error_message = None
