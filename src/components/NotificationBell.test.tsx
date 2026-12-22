@@ -179,6 +179,74 @@ describe("Notification inbox lifecycle", () => {
       ),
     );
   });
+  it("excludes only the unchecked group from the pinned cross-page scope", async () => {
+    vi.mocked(fetchInbox).mockResolvedValue({ ...initial, total: 250 });
+    renderBell();
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "选择全部 250 组（跨页）" }));
+    fireEvent.click(screen.getByLabelText("选择" + notification.title));
+    const bar = screen.getByText("已选 249 组").closest("div")!;
+    fireEvent.click(within(bar).getByRole("button", { name: "归档" }));
+    await waitFor(() =>
+      expect(actOnInbox).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: "archive",
+          all_matching: true,
+          excluded_group_ids: [group.id],
+          snapshot_at: snapshot,
+        }),
+      ),
+    );
+  });
+  it("keeps exclusions and the original cutoff across failed refreshes and shifted pages", async () => {
+    vi.mocked(fetchInbox).mockResolvedValue({ ...initial, total: 250 });
+    renderBell();
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "选择全部 250 组（跨页）" }));
+    fireEvent.click(screen.getByLabelText("选择" + notification.title));
+    vi.mocked(fetchInbox).mockRejectedValueOnce(new Error("offline"));
+    act(() => window.dispatchEvent(new Event(TASK_STATUS_INVALIDATED_EVENT)));
+    await screen.findByRole("alert");
+    const other = { ...group, id: "review:other", latest: { ...notification, title: "其他事项" } };
+    vi.mocked(fetchInbox).mockImplementation(async (_filters, _page, at) => ({
+      ...initial,
+      items: [other],
+      snapshot_at: at ?? "2026-11-17T02:00:00Z",
+      total: at ? 250 : 251,
+    }));
+    fireEvent.click(screen.getByRole("button", { name: "重试加载" }));
+    await screen.findByText("其他事项");
+    const bar = screen.getByLabelText("选择当前已加载消息").closest("div")!;
+    fireEvent.click(within(bar).getByRole("button", { name: "归档" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "刷新通知" })).toBeEnabled());
+    expect(actOnInbox).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "archive",
+        snapshot_at: snapshot,
+        all_matching: true,
+        excluded_group_ids: [group.id],
+      }),
+    );
+  });
+  it("never shows a cached group when reopening fails to recheck access", async () => {
+    renderBell();
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "关闭详情" }));
+    vi.mocked(fetchInbox).mockRejectedValueOnce(new Error("offline"));
+    fireEvent.click(screen.getByRole("button", { name: /通知中心，/ }));
+    await screen.findByRole("alert");
+    expect(screen.queryByText(notification.title)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "清理历史" })).not.toBeInTheDocument();
+  });
+  it("polls only the badge when closed and hides read-only archive on unread", async () => {
+    renderBell();
+    await screen.findByRole("button", { name: /通知中心，1 条新提醒/ });
+    expect(vi.mocked(fetchInbox).mock.calls[0][4]).toBe(true);
+    await open();
+    fireEvent.click(screen.getByRole("tab", { name: "未读" }));
+    await screen.findByRole("button", { name: "查看详情" });
+    expect(screen.queryByRole("button", { name: "归档已读（跨页）" })).not.toBeInTheDocument();
+  });
   it("supports cross-page selection and single group deletion without losing the scope", async () => {
     vi.mocked(fetchInbox).mockResolvedValue({ ...initial, total: 250 });
     renderBell();

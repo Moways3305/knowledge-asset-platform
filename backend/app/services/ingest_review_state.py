@@ -4,7 +4,7 @@ import uuid
 from collections.abc import Sequence
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import case, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.ingest import IngestTask
@@ -21,6 +21,18 @@ def effective_status(task: IngestTask, review: ReviewTask | None = None) -> str:
     ):
         return review.status
     return task.status
+
+
+def effective_status_expression():
+    """SQL equivalent of effective_status for filtered lists and counts."""
+    return case(
+        (IngestTask.cancel_requested | (IngestTask.status == "cancelled"), "cancelled"),
+        (
+            IngestTask.result_asset_id.is_(None) & ReviewTask.status.in_(("rejected", "cancelled")),
+            ReviewTask.status,
+        ),
+        else_=IngestTask.status,
+    )
 
 
 def require_open_review(status: str) -> None:

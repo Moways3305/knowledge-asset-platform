@@ -175,6 +175,42 @@ afterEach(() => {
 });
 
 describe("AI workspace lifecycle", () => {
+  it("loads earlier turns once and replaces changed turns without retaining revoked content", async () => {
+    const first = {
+      ...snapshot(),
+      window: { run_ids: [run.id], revisions: ["v1"], has_older: true },
+    };
+    const older = { ...run, id: "run-earlier", status: "completed" as const };
+    const nextWindow = { run_ids: [older.id, run.id], revisions: ["old", "v1"], has_older: false };
+    vi.mocked(api.getWorkspaceDetail)
+      .mockResolvedValueOnce(first)
+      .mockResolvedValueOnce({
+        ...snapshot(),
+        window: nextWindow,
+        runs: [older],
+        artifacts: [],
+        messages: [
+          { ...first.messages[0], id: "previous", run_id: older.id, content: "上一轮的问题" },
+        ],
+      })
+      .mockResolvedValue({ ...first, window: nextWindow, runs: [], messages: [], artifacts: [] });
+    mount();
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "加载更早的对话" }));
+    await settle();
+    expect(screen.getByText("上一轮的问题")).toBeInTheDocument();
+    expect(screen.getByText("整理资料 one")).toBeInTheDocument();
+    expect(screen.queryByText("加载更早的对话")).not.toBeInTheDocument();
+    expect(screen.getAllByText("工作文档").length).toBeGreaterThan(0);
+    vi.mocked(api.getWorkspaceDetail).mockResolvedValue({
+      ...first,
+      window: { ...nextWindow, revisions: ["old", "v2"] },
+      artifacts: [],
+    });
+    await settle(2000);
+    expect(screen.queryByText("工作文档")).not.toBeInTheDocument();
+    expect(screen.getByText("上一轮的问题")).toBeInTheDocument();
+  });
   it("selects an Agent in the composer without losing the input, model or project context", async () => {
     vi.mocked(api.getWorkspaceOptions).mockResolvedValue({
       models: [

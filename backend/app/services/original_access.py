@@ -620,13 +620,27 @@ async def _request_views(
 
 
 async def list_requests(
-    session: AsyncSession, caller: CallerContext, *, box: str = "mine", status: str | None = None
+    session: AsyncSession,
+    caller: CallerContext,
+    *,
+    box: str = "mine",
+    status: str | None = None,
+    workbench_day: tuple[datetime, datetime] | None = None,
 ) -> RequestsListResponse:
     """box=mine：本人申请；box=inbox：可审批的 pending 申请（治理角色全部，PM/coach 限本项目）。"""
     if not caller.is_business_user:
         raise _denied(403, "admin_business_permission_denied", "仅业务用户可查看原文访问申请")
 
     stmt = select(OriginalAccessRequest)
+    if workbench_day:
+        start, end = workbench_day
+        stmt = stmt.where(
+            (OriginalAccessRequest.status == "pending")
+            | (
+                (OriginalAccessRequest.reviewed_at >= start)
+                & (OriginalAccessRequest.reviewed_at < end)
+            )
+        )
     if box == "mine":
         stmt = stmt.where(OriginalAccessRequest.requester_user_id == caller.user_id)
         if status:

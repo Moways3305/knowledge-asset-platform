@@ -113,12 +113,21 @@ class Settings(BaseSettings):
     celery_ocr_queue: str = "ocr"
     celery_parse_queue: str = Field(default="parse", pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
 
+    # Older managed stacks lack an AI consumer. Enable routing with its worker.
+    celery_ai_queue: str | None = Field(default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
     celery_notification_queue: str = Field(
         default="notifications", pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
     )
 
     @model_validator(mode="after")
     def _separate_background_queues(self) -> Settings:
+        if self.celery_ai_queue in {
+            self.celery_default_queue,
+            self.celery_ocr_queue,
+            self.celery_parse_queue,
+            self.celery_notification_queue,
+        }:
+            raise ValueError("CELERY_AI_QUEUE must be a dedicated queue")
         if self.celery_parse_queue in {self.celery_default_queue, self.celery_ocr_queue}:
             raise ValueError("CELERY_PARSE_QUEUE must differ from the default and OCR queues")
         if self.celery_notification_queue in {

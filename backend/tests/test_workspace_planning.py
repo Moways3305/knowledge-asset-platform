@@ -13,6 +13,21 @@ from app.services import ai_workspace as service
 from app.services import workspace_planning, workspace_tools
 
 
+def test_expanded_transcript_keeps_bounded_hints_and_invalidates_old_references():
+    ids = [uuid.UUID(int=i) for i in range(1000)]
+    state = {key: [key, True] for key in ids}
+    hints, initial = service._transcript_delta(state, "")
+    assert set(initial) == set(ids)
+    known = ".".join(hints)
+    assert len(known) < 5000
+    assert service._transcript_delta(state, known)[1] == []
+    state[ids[0]][1] = False
+    _, changed = service._transcript_delta(state, known)
+    assert ids[0] in changed and len(changed) < 10
+    state[ids[-1]][1] = False
+    assert ids[-1] in service._transcript_delta(state, known)[1]
+
+
 def test_dependencies():
     with pytest.raises(ValueError):
         workspace_planning.validate_plan(
@@ -123,3 +138,25 @@ async def test_due_schedule_enqueues_once_and_rejects_mutations(
         ).json()
         assert data["runs"][0]["status"] == "failed" and not data["actions"]
     assert (await client.delete(item, headers=CONSULTANT)).status_code == 204
+
+
+async def test_api_transcript_window(client, workspace_model):
+    path = await create(client)
+    await send(client, path)
+    res = await client.get(path, params={"turns": 20}, headers=CONSULTANT)
+    assert res.status_code == 200
+    state = res.json()
+    assert len(state["messages"]) == 2
+    window = state["window"]
+    response = await client.get(
+        path,
+        params={
+            "turns": 20,
+            "known": ".".join(window["revisions"]),
+            "first_run": window["run_ids"][0],
+        },
+        headers=CONSULTANT,
+    )
+    assert response.status_code == 200
+    assert response.json()["messages"] == []
+    assert (await client.get(path, headers=CONSULTANT)).json()["messages"] == state["messages"]

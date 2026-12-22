@@ -417,23 +417,56 @@ async def visible_directory_rows(
     return out
 
 
+def directory_condition(
+    rows: list[dict],
+    directory_key: str,
+    scope: str,
+    project_id: uuid.UUID | None,
+    include_descendants: bool,
+):
+    """Only enabled children of this library's validated root belong in the result."""
+    column = KnowledgeAssetVersion.directory_key
+    if directory_key == UNCLASSIFIED_PROJECT_DIRECTORY_KEY:
+        return column.is_(None)
+    if not include_descendants:
+        return column == directory_key
+    # Both naming templates and user-created directories allow only one child level.
+    children = [
+        row["directory_key"]
+        for row in rows
+        if row.get("parent_key") == directory_key
+        and row.get("scope") == scope
+        and row.get("enabled", True)
+        and (not row.get("project_id") or row["project_id"] == str(project_id))
+    ]
+    return column.in_([directory_key, *children])
+
+
 async def directory_document_ids(
     session: AsyncSession,
     *,
     directory_key: str,
     scope: str | None,
     project_id: uuid.UUID | None,
+    include_descendants: bool = False,
 ) -> list[str]:
     """Resolve formal directory membership before semantic recall."""
-    directory_condition = (
-        KnowledgeAssetVersion.directory_key.is_(None)
-        if directory_key == UNCLASSIFIED_PROJECT_DIRECTORY_KEY
-        else KnowledgeAssetVersion.directory_key == directory_key
+    if scope in (None, "all"):
+        scope = directory_key.split(".", 1)[0]
+    assert scope is not None
+    published = await published_directories(session)
+    await validate_directory(
+        session,
+        directory_key=directory_key,
+        scope=scope,
+        project_id=project_id,
+        published=published,
+        library_snapshot_complete=True,
     )
     stmt = select(KnowledgeAssetVersion.weknora_doc_id).where(
         KnowledgeAssetVersion.version_status == "active",
         KnowledgeAssetVersion.index_status == "indexed",
-        directory_condition,
+        directory_condition(published[1], directory_key, scope, project_id, include_descendants),
         KnowledgeAssetVersion.weknora_doc_id.is_not(None),
     )
     from app.models.knowledge import KnowledgeAsset
@@ -441,10 +474,9 @@ async def directory_document_ids(
     stmt = stmt.join(KnowledgeAsset, KnowledgeAsset.id == KnowledgeAssetVersion.asset_id).where(
         KnowledgeAsset.asset_status == "active",
         KnowledgeAsset.current_version_id == KnowledgeAssetVersion.id,
-        KnowledgeAssetVersion.directory_key != "personal.pending",
+        KnowledgeAssetVersion.directory_key.is_distinct_from("personal.pending"),
+        KnowledgeAsset.scope == scope,
     )
-    if scope not in (None, "all"):
-        stmt = stmt.where(KnowledgeAsset.scope == scope)
     if project_id:
         stmt = stmt.where(KnowledgeAsset.project_id == project_id)
     return [row[0] for row in (await session.execute(stmt)).all() if row[0]]

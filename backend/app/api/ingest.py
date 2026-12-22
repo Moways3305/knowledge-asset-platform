@@ -973,6 +973,8 @@ async def list_pending(
 
 @router.get("/ingest/my-uploads", response_model=MyUploadListResponse)
 async def list_my_uploads(
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=50, ge=1, le=500),
     task_id: uuid.UUID | None = Query(default=None),
     scope: str | None = Query(default=None),
     final_status: str | None = Query(default=None),
@@ -982,7 +984,7 @@ async def list_my_uploads(
     caller: CallerContext = Depends(get_caller_context),
     session: AsyncSession = Depends(get_db),
 ) -> MyUploadListResponse:
-    items = await upload_duplicates.list_my_uploads(
+    items, total = await upload_duplicates.list_my_uploads(
         session,
         caller,
         task_id=task_id,
@@ -991,8 +993,10 @@ async def list_my_uploads(
         duplicate_result=duplicate_result,
         since=since,
         until=until,
+        page=page,
+        page_size=page_size,
     )
-    return MyUploadListResponse(items=items, total=len(items))
+    return MyUploadListResponse(items=items, total=total)
 
 
 @router.post(

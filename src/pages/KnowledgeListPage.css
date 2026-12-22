@@ -238,6 +238,19 @@
   color: var(--color-primary);
   font-weight: 600;
 }
+.kbl-include-descendants {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  margin-inline-start: auto;
+  cursor: pointer;
+  font-size: var(--text-sm, 12px);
+  color: var(--color-text-secondary);
+}
+.kbl-include-descendants input {
+  accent-color: var(--color-primary);
+}
 .kbl-search-mode > span {
   color: var(--color-text-secondary);
   font-size: var(--text-sm, 12px);
@@ -896,6 +909,10 @@
   .kbl-search-mode {
     gap: 4px;
     padding-bottom: 0;
+  }
+  .kbl-include-descendants {
+    flex-basis: 100%;
+    padding-inline: 8px;
   }
   .kbl-search-mode button {
     flex: 1;

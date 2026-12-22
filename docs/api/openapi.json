@@ -5981,6 +5981,14 @@
             "title": "All Matching",
             "type": "boolean"
           },
+          "excluded_group_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 10000,
+            "title": "Excluded Group Ids",
+            "type": "array"
+          },
           "filters": {
             "$ref": "#/components/schemas/InboxFilter"
           },
@@ -19503,6 +19511,16 @@
           },
           "session": {
             "$ref": "#/components/schemas/SessionOut"
+          },
+          "window": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TranscriptWindow"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -19799,6 +19817,36 @@
           "description"
         ],
         "title": "ToolOption",
+        "type": "object"
+      },
+      "TranscriptWindow": {
+        "properties": {
+          "has_older": {
+            "title": "Has Older",
+            "type": "boolean"
+          },
+          "revisions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Revisions",
+            "type": "array"
+          },
+          "run_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Run Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "run_ids",
+          "revisions",
+          "has_older"
+        ],
+        "title": "TranscriptWindow",
         "type": "object"
       },
       "UnreadCountResponse": {
@@ -33857,6 +33905,62 @@
             }
           },
           {
+            "in": "query",
+            "name": "turns",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 50,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Turns"
+            }
+          },
+          {
+            "in": "query",
+            "name": "first_run",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "First Run"
+            }
+          },
+          {
+            "in": "query",
+            "name": "older",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Older",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "known",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 6000,
+              "title": "Known",
+              "type": "string"
+            }
+          },
+          {
             "in": "header",
             "name": "X-Dev-User-Id",
             "required": false,
@@ -36647,6 +36751,29 @@
       "get": {
         "operationId": "list_my_uploads_api_v1_ingest_my_uploads_get",
         "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_size",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Page Size",
+              "type": "integer"
+            }
+          },
           {
             "in": "query",
             "name": "task_id",
@@ -44744,6 +44871,16 @@
       "get": {
         "operationId": "inbox_api_v1_notifications_inbox_get",
         "parameters": [
+          {
+            "in": "query",
+            "name": "summary_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Summary Only",
+              "type": "boolean"
+            }
+          },
           {
             "in": "query",
             "name": "page",

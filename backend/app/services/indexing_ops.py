@@ -604,6 +604,7 @@ async def list_jobs(
     operation_type: str | None = None,
     status: str | None = None,
     requested_date: date | None = None,
+    workbench_day: tuple[datetime, datetime] | None = None,
 ) -> IndexingJobListResponse:
     """按条件分页返回索引运维作业的安全摘要。"""
     _require_ops_viewer(caller)
@@ -622,16 +623,30 @@ async def list_jobs(
             IndexingOperationJob.requested_at >= start,
             IndexingOperationJob.requested_at < start + timedelta(days=1),
         )
-    total = await session.scalar(select(func.count()).select_from(statement.subquery()))
-    jobs = (
-        await session.scalars(
-            statement.order_by(
-                IndexingOperationJob.requested_at.desc(), IndexingOperationJob.id.desc()
+    if workbench_day:
+        # A long job can finish today after many newer requests. Apply the workbench
+        # time window before selecting candidates for its cross-source sort.
+        start, end = workbench_day
+        statement = statement.where(
+            IndexingOperationJob.status.in_(("queued", "running"))
+            | (
+                (IndexingOperationJob.finished_at >= start)
+                & (IndexingOperationJob.finished_at < end)
             )
-            .offset((page - 1) * page_size)
-            .limit(page_size)
         )
-    ).all()
+        jobs = (await session.scalars(statement)).all()
+        total = len(jobs)
+    else:
+        total = await session.scalar(select(func.count()).select_from(statement.subquery())) or 0
+        jobs = (
+            await session.scalars(
+                statement.order_by(
+                    IndexingOperationJob.requested_at.desc(), IndexingOperationJob.id.desc()
+                )
+                .offset((page - 1) * page_size)
+                .limit(page_size)
+            )
+        ).all()
     ids = {j.requested_by_user_id for j in jobs if j.requested_by_user_id}
     names: dict[uuid.UUID, str] = {}
     if ids:

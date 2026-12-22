@@ -182,6 +182,15 @@ for (const scenario of scenarios) {
             project_name: "华东交付项目",
           },
         ];
+        if (scenario === "company") {
+          rows.push({
+            ...rows[0],
+            directory_key: "company.templates",
+            parent_key: companyDirectoryKey,
+            name: "方法模板",
+            display_path: "公司库 / 01 公司方法论 / 方法模板",
+          });
+        }
         const scope = requestUrl.searchParams.get("scope");
         const requestedProject = requestUrl.searchParams.get("project_id");
         return fulfill({
@@ -210,6 +219,7 @@ for (const scenario of scenarios) {
       if (requestUrl.pathname === "/api/v1/knowledge/search") {
         const payload = route.request().postDataJSON();
         assert.equal(payload.intent, "search");
+        assert.equal(Boolean(payload.filters.include_descendants), scenario === "company");
         assert.equal(
           payload.filters.directory_key,
           scenario === "project" ? projectDirectoryKey : companyDirectoryKey,
@@ -296,6 +306,22 @@ for (const scenario of scenarios) {
       await page.getByText("可查看摘要，原文受限").waitFor();
     }
 
+    if (scenario === "company") {
+      const toggle = page.getByRole("checkbox", { name: "包含子目录" });
+      assert.equal(await toggle.isChecked(), false);
+      const included = page.waitForResponse((response) => {
+        const url = new URL(response.url());
+        return (
+          url.pathname === "/api/v1/knowledge" &&
+          url.searchParams.get("include_descendants") === "true"
+        );
+      });
+      // The checked state follows the router's committed search parameters.
+      await toggle.click();
+      await included;
+      await page.getByRole("checkbox", { name: "包含子目录", checked: true }).waitFor();
+      await page.getByText("客户经营诊断方法论与跨部门交付复盘框架").waitFor();
+    }
     await page.waitForTimeout(180);
     await auditResponsiveLayout(page, { suite: "knowledge-list", caseName: scenario });
     const metrics = await page.evaluate(() => {

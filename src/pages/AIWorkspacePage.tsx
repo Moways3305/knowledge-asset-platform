@@ -227,6 +227,7 @@ function Workspace() {
   const main = useRef<HTMLElement>(null);
   const navigationOpener = useRef<HTMLButtonElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
+  const historyAnchor = useRef<{ key: string; height: number; first?: string }>();
   const previousTranscript = useRef<typeof state.detail>();
   const newSession = useRef<string>();
   const editor = useRef<HTMLTextAreaElement>(null);
@@ -251,6 +252,7 @@ function Workspace() {
   // Selecting an Agent changes who receives the same draft, not the draft itself.
   const key = sessionId || "new";
   const stored = sessionViews[key];
+  const firstRunId = state.detail?.runs[0]?.id;
   const lastRun = state.detail?.runs[state.detail.runs.length - 1];
   const defaultView: SessionView = {
     ...EMPTY_VIEW,
@@ -421,9 +423,26 @@ function Workspace() {
   }, [state.detail, view]);
   useLayoutEffect(() => {
     const element = scroll.current;
-    if (element && (positions.current[key]?.follow ?? true))
+    const anchor = historyAnchor.current;
+    if (anchor && !state.loadingOlder) {
+      historyAnchor.current = undefined;
+      if (element && anchor.key === key && firstRunId !== anchor.first) {
+        element.scrollTop += element.scrollHeight - anchor.height;
+        positions.current[key] = { top: element.scrollTop, follow: false };
+        setFollowLatest(false);
+        return;
+      }
+    }
+    if (element && !anchor && (positions.current[key]?.follow ?? true))
       element.scrollTop = element.scrollHeight;
-  }, [state.detail?.messages.length, state.detail?.artifacts.length, state.events.length, key]);
+  }, [
+    state.detail?.messages.length,
+    state.detail?.artifacts.length,
+    firstRunId,
+    state.events.length,
+    key,
+    state.loadingOlder,
+  ]);
 
   function protectConfiguration(action: () => void) {
     if (maintenanceDirtyRef.current) setPendingPanelNavigation(() => action);
@@ -1000,6 +1019,23 @@ function Workspace() {
                   </p>
                 ) : state.detail ? (
                   <div className="aw-transcript">
+                    {state.detail.window?.has_older && (
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        disabled={state.loadingOlder}
+                        onClick={() => {
+                          historyAnchor.current = {
+                            key,
+                            height: scroll.current?.scrollHeight ?? 0,
+                            first: firstRunId,
+                          };
+                          state.loadOlder();
+                        }}
+                      >
+                        {state.loadingOlder ? "正在加载…" : "加载更早的对话"}
+                      </button>
+                    )}
                     {state.detail.runs.map((run) => (
                       <section
                         className="aw-turn"

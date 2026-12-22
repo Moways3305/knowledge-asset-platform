@@ -37,9 +37,14 @@ class InboxAction(BaseModel):
     filters: InboxFilter = Field(default_factory=InboxFilter)
     group_ids: list[str] = Field(default_factory=list, max_length=10000)
     all_matching: bool = False
+    excluded_group_ids: list[str] = Field(default_factory=list, max_length=10000)
 
     @model_validator(mode="after")
     def scope_is_explicit(self):
+        if self.filters.view == "unread" and self.filters.read_only:
+            raise ValueError("Unread and read-only filters are mutually exclusive")
+        if self.excluded_group_ids and not self.all_matching:
+            raise ValueError("Exclusions require all matching notifications")
         if self.all_matching == bool(self.group_ids):
             raise ValueError("Select groups or all matching notifications")
         return self

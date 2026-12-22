@@ -100,6 +100,8 @@ async def _visible_chunks(
     include_hidden: bool = False,
     snapshot_at=None,
     inbox_view: str | None = None,
+    skip_uploads: bool = False,
+    only_ids=None,
 ):
     if not caller.is_business_user and not _is_ops_viewer(caller):
         return
@@ -108,6 +110,10 @@ async def _visible_chunks(
         BusinessNotification.target_kind != "notification_digest",
         BusinessNotification.in_app_enabled.is_(True),
     )
+    if skip_uploads:
+        stmt = stmt.where(BusinessNotification.target_kind != "ingest_task")
+    if only_ids is not None:
+        stmt = stmt.where(BusinessNotification.id.in_(only_ids))
     if not include_hidden:
         stmt = stmt.where(
             BusinessNotification.deleted_at.is_(None), BusinessNotification.archived_at.is_(None)
@@ -152,7 +158,7 @@ async def _visible_chunks(
         )
         if not rows:
             return
-        facts = await preload_targets(session, rows)
+        facts = await preload_targets(session, rows, caller=caller)
         visible = []
         for row in rows:
             target = await resolve_notification_target(

@@ -22,20 +22,44 @@ describe("MyUploadsPanel", () => {
     ingestApi.fetchMyUploads.mockReset();
   });
 
+  it("pages through history and resets to page one on filter changes", async () => {
+    ingestApi.fetchMyUploads.mockResolvedValue({ items: [], total: 501 });
+    render(
+      <MemoryRouter initialEntries={["/upload?view=history"]}>
+        <MyUploadsPanel onClose={vi.fn()} />
+      </MemoryRouter>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "下一页" }));
+    await waitFor(() =>
+      expect(ingestApi.fetchMyUploads).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 2, pageSize: 50 }),
+      ),
+    );
+    fireEvent.change(screen.getByLabelText("最终状态"), { target: { value: "failed" } });
+    await waitFor(() =>
+      expect(ingestApi.fetchMyUploads).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 1, finalStatus: "failed" }),
+      ),
+    );
+  });
+
   it("locates an exact historical task and restores it after reading its asset", async () => {
     const taskId = "00000000-0000-0000-0000-000000000099";
     const entry = `/upload?view=history&task_id=${taskId}&source=local&project_id=p1`;
-    ingestApi.fetchMyUploads.mockResolvedValue([
-      {
-        task_id: taskId,
-        source_file_name: "旧资料.pdf",
-        uploaded_at: "2026-08-26T08:00:00Z",
-        processing_status: "completed",
-        final_status: "completed",
-        duplicate_result: "none",
-        result_asset_id: "asset-1",
-      },
-    ]);
+    ingestApi.fetchMyUploads.mockResolvedValue({
+      total: 1,
+      items: [
+        {
+          task_id: taskId,
+          source_file_name: "旧资料.pdf",
+          uploaded_at: "2026-08-26T08:00:00Z",
+          processing_status: "completed",
+          final_status: "completed",
+          duplicate_result: "none",
+          result_asset_id: "asset-1",
+        },
+      ],
+    });
     render(
       <MemoryRouter initialEntries={[entry]}>
         <UploadHistoryNavigation />
@@ -63,7 +87,7 @@ describe("MyUploadsPanel", () => {
   });
 
   it("explains an inaccessible target and preserves applied upload filters through browser history", async () => {
-    ingestApi.fetchMyUploads.mockResolvedValue([]);
+    ingestApi.fetchMyUploads.mockResolvedValue({ items: [], total: 0 });
     render(
       <MemoryRouter initialEntries={["/upload?view=history&task_id=missing&upload_status=failed"]}>
         <MyUploadsPanel onClose={vi.fn()} />
@@ -85,18 +109,21 @@ describe("MyUploadsPanel", () => {
   });
 
   it("shows rejected history and its review comment without claiming ongoing processing", async () => {
-    ingestApi.fetchMyUploads.mockResolvedValue([
-      {
-        task_id: "rejected",
-        source_file_name: "拒绝资料.md",
-        uploaded_at: "2026-10-29T01:00:00Z",
-        processing_status: "rejected",
-        final_status: "rejected",
-        review_comment: "请补充依据",
-        duplicate_result: "none",
-        result_asset_id: null,
-      },
-    ]);
+    ingestApi.fetchMyUploads.mockResolvedValue({
+      total: 1,
+      items: [
+        {
+          task_id: "rejected",
+          source_file_name: "拒绝资料.md",
+          uploaded_at: "2026-10-29T01:00:00Z",
+          processing_status: "rejected",
+          final_status: "rejected",
+          review_comment: "请补充依据",
+          duplicate_result: "none",
+          result_asset_id: null,
+        },
+      ],
+    });
     render(
       <MemoryRouter>
         <MyUploadsPanel onClose={vi.fn()} />
@@ -122,21 +149,24 @@ describe("MyUploadsPanel", () => {
   });
 
   it("shows separate processing, final, duplicate and permitted project facts", async () => {
-    ingestApi.fetchMyUploads.mockResolvedValue([
-      {
-        task_id: "task-1",
-        source_file_name: "交付方案.pdf",
-        source_file_size: 2048,
-        uploaded_at: "2026-08-26T08:00:00Z",
-        target_scope: "project",
-        target_project_id: "project-1",
-        target_project_name: "项目 A",
-        processing_status: "completed",
-        final_status: "completed",
-        duplicate_result: "independent",
-        result_asset_id: "asset-1",
-      },
-    ]);
+    ingestApi.fetchMyUploads.mockResolvedValue({
+      total: 1,
+      items: [
+        {
+          task_id: "task-1",
+          source_file_name: "交付方案.pdf",
+          source_file_size: 2048,
+          uploaded_at: "2026-08-26T08:00:00Z",
+          target_scope: "project",
+          target_project_id: "project-1",
+          target_project_name: "项目 A",
+          processing_status: "completed",
+          final_status: "completed",
+          duplicate_result: "independent",
+          result_asset_id: "asset-1",
+        },
+      ],
+    });
     render(
       <MemoryRouter>
         <MyUploadsPanel onClose={vi.fn()} />
@@ -155,7 +185,7 @@ describe("MyUploadsPanel", () => {
   });
 
   it("distinguishes never-uploaded and filtered empty states", async () => {
-    ingestApi.fetchMyUploads.mockResolvedValue([]);
+    ingestApi.fetchMyUploads.mockResolvedValue({ items: [], total: 0 });
     render(
       <MemoryRouter>
         <MyUploadsPanel onClose={vi.fn()} />
@@ -171,21 +201,24 @@ describe("MyUploadsPanel", () => {
   });
 
   it("renders and filters cancelled uploads as a terminal state", async () => {
-    ingestApi.fetchMyUploads.mockResolvedValue([
-      {
-        task_id: "task-cancelled",
-        source_file_name: "已取消资料.pdf",
-        source_file_size: 1024,
-        uploaded_at: "2026-09-04T08:00:00Z",
-        target_scope: "project",
-        target_project_id: "project-1",
-        target_project_name: "项目 A",
-        processing_status: "cancelled",
-        final_status: "cancelled",
-        duplicate_result: "none",
-        result_asset_id: null,
-      },
-    ]);
+    ingestApi.fetchMyUploads.mockResolvedValue({
+      total: 1,
+      items: [
+        {
+          task_id: "task-cancelled",
+          source_file_name: "已取消资料.pdf",
+          source_file_size: 1024,
+          uploaded_at: "2026-09-04T08:00:00Z",
+          target_scope: "project",
+          target_project_id: "project-1",
+          target_project_name: "项目 A",
+          processing_status: "cancelled",
+          final_status: "cancelled",
+          duplicate_result: "none",
+          result_asset_id: null,
+        },
+      ],
+    });
     render(
       <MemoryRouter>
         <MyUploadsPanel onClose={vi.fn()} />

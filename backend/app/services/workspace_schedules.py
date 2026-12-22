@@ -9,7 +9,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.db.utils import as_utc, utc_now
 from app.models.ai_workspace import WorkspaceSchedule, WorkspaceSession
-from app.schemas.ai_workspace import MessageCreate
+from app.schemas.ai_workspace import MessageCreate, ScheduleOut
 from app.services import workspace_tools
 from app.services.maintenance_access import actor_context
 
@@ -80,13 +80,22 @@ async def create(session, caller, command):
 
 
 async def listing(session, caller):
-    return list(
-        await session.scalars(
-            select(WorkspaceSchedule)
-            .where(*owner(caller))
-            .order_by(WorkspaceSchedule.next_at.asc().nullslast(), WorkspaceSchedule.id)
+    # An outer join also masks dangling links left by older deployments.
+    rows = await session.execute(
+        select(WorkspaceSchedule, WorkspaceSession.id)
+        .outerjoin(
+            WorkspaceSession,
+            (WorkspaceSession.id == WorkspaceSchedule.last_session_id)
+            & (WorkspaceSession.user_id == WorkspaceSchedule.user_id)
+            & (WorkspaceSession.role == WorkspaceSchedule.role),
         )
+        .where(*owner(caller))
+        .order_by(WorkspaceSchedule.next_at.asc().nullslast(), WorkspaceSchedule.id)
     )
+    return [
+        ScheduleOut.model_validate(schedule).model_copy(update={"last_session_id": session_id})
+        for schedule, session_id in rows
+    ]
 
 
 async def remove(session, caller, schedule_id):

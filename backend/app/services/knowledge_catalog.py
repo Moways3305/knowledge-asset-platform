@@ -119,6 +119,7 @@ async def list_knowledge(
     ):
         raise _denied(404, "directory_not_found", "目录不存在或当前不可进入")
 
+    published = await directories.published_directories(session)
     if directory_key:
         if scope is None:
             raise _denied(
@@ -131,6 +132,8 @@ async def list_knowledge(
             directory_key=directory_key,
             scope=scope,
             project_id=project_id,
+            published=published,
+            library_snapshot_complete=True,
         )
 
     conditions = [discovery_filter(caller)]
@@ -148,10 +151,9 @@ async def list_knowledge(
     if confidentiality_level:
         conditions.append(KnowledgeAsset.confidentiality_level == confidentiality_level)
     if directory_key:
-        directory_condition = (
-            KnowledgeAssetVersion.directory_key.is_(None)
-            if directory_key == directories.UNCLASSIFIED_PROJECT_DIRECTORY_KEY
-            else KnowledgeAssetVersion.directory_key == directory_key
+        assert scope is not None
+        directory_condition = directories.directory_condition(
+            published[1], directory_key, scope, project_id, include_descendants
         )
         conditions.append(
             KnowledgeAsset.current_version_id.in_(
@@ -202,7 +204,6 @@ async def list_knowledge(
     granted = await original_access.active_grant_asset_ids(session, caller, [a.id for a in visible])
     vindex = await _version_index_map(session, visible)
     summary_maps = await _list_summary_maps(session, visible)
-    published = await directories.published_directories(session)
     items = []
     for asset in visible:
         item = _to_list_item(

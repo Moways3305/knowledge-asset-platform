@@ -151,7 +151,14 @@ class ActionOut(BaseModel):
     updated_at: datetime
 
 
+class TranscriptWindow(BaseModel):
+    run_ids: list[uuid.UUID]
+    revisions: list[str]
+    has_older: bool
+
+
 class SessionDetail(BaseModel):
+    window: TranscriptWindow | None = None
     session: SessionOut
     messages: list[MessageOut]
     runs: list[RunOut]

@@ -144,6 +144,12 @@ export function useKnowledgeList() {
       item.project_id === directory?.project_id,
   );
   const showGlobalSearch = globalSearchMode || !scope;
+  const canIncludeDescendants = Boolean(
+    !showGlobalSearch && directory && !directory.parent_key && childDirectoryItems.length,
+  );
+  const includeDescendants =
+    canIncludeDescendants && searchParams.get("include_descendants") === "1";
+  const setIncludeDescendants = (value: boolean) => updateQuery({ include_descendants: value });
   const selectedProject = availableProjects.find((item) => item.projectId === validProjectId);
   const directoryAncestors: KnowledgeDirectoryDTO[] = [];
   let ancestorKey = directory?.parent_key;
@@ -168,12 +174,19 @@ export function useKnowledgeList() {
       scope: nextScope,
       project_id: null,
       directory_key: null,
+      include_descendants: null,
       search: nextScope ? null : "global",
     });
   };
   const selectProject = (nextProjectId: string) => {
     setDirectory(null);
-    updateQuery({ scope: "project", project_id: nextProjectId, directory_key: null, search: null });
+    updateQuery({
+      scope: "project",
+      project_id: nextProjectId,
+      directory_key: null,
+      include_descendants: null,
+      search: null,
+    });
   };
   const selectDirectory = (item: KnowledgeDirectoryDTO) => {
     setMobileDirectoryOpen(false);
@@ -181,6 +194,7 @@ export function useKnowledgeList() {
     updateQuery({
       scope: item.scope,
       directory_key: item.directory_key,
+      include_descendants: null,
       project_id: item.project_id ?? null,
       search: null,
     });
@@ -190,6 +204,7 @@ export function useKnowledgeList() {
   if (scope) returnQuery.set("scope", scope);
   if (validProjectId) returnQuery.set("project_id", validProjectId);
   if (directory) returnQuery.set("directory_key", directory.directory_key);
+  if (includeDescendants) returnQuery.set("include_descendants", "1");
   if (keyword) returnQuery.set("keyword", keyword);
   if (assetStatus) returnQuery.set("asset_status", assetStatus);
   if (confidentialityLevel) returnQuery.set("confidentiality", confidentialityLevel);
@@ -309,6 +324,7 @@ export function useKnowledgeList() {
     directory?.project_id,
     globalSearchMode,
     contentSearch,
+    includeDescendants,
     invalidateSemanticSearch,
   ]);
 
@@ -328,6 +344,7 @@ export function useKnowledgeList() {
           intent: "search",
           filters: {
             include_archived: false,
+            ...(includeDescendants && { include_descendants: true }),
             directory_key: globalSearchMode ? undefined : directory?.directory_key,
             project_id: globalSearchMode ? undefined : directory?.project_id,
           },
@@ -385,6 +402,7 @@ export function useKnowledgeList() {
     if (confidentialityLevel) params.confidentialityLevel = confidentialityLevel;
     if (directory) {
       params.directoryKey = directory.directory_key;
+      if (includeDescendants) params.includeDescendants = true;
       if (directory.project_id) params.projectId = directory.project_id;
     }
 
@@ -418,6 +436,7 @@ export function useKnowledgeList() {
     scope,
     validProjectId,
     directory,
+    includeDescendants,
   ]);
 
   useEffect(() => {
@@ -792,6 +811,9 @@ export function useKnowledgeList() {
     authMe,
     selectedProject,
     directoryAncestors,
+    canIncludeDescendants,
+    includeDescendants,
+    setIncludeDescendants,
     contentSearch,
     hasLoaded,
     loading,
