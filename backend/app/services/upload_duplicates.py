@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Literal, cast
 
-from sqlalchemy import Select, select
+from sqlalchemy import Select, case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import denied as _denied  # noqa: F401
@@ -29,7 +29,7 @@ from app.schemas.upload_duplicates import (
     UploadDuplicateReadModel,
 )
 from app.services import audit as audit_service
-from app.services.ingest_review_state import effective_status, reviews_by_task
+from app.services.ingest_review_state import effective_status, effective_status_expression
 from app.services.permission import decide
 
 _HASH_TASK_STATES = {
@@ -949,10 +949,31 @@ async def list_my_uploads(
     duplicate_result: str | None = None,
     since: datetime | None = None,
     until: datetime | None = None,
-) -> list[MyUploadItem]:
+    page: int = 1,
+    page_size: int = 50,
+) -> tuple[list[MyUploadItem], int]:
     if not caller.is_business_user:
         raise _denied(403, "admin_business_permission_denied", "仅业务用户可查看自己的上传记录")
-    stmt = select(IngestTask).where(IngestTask.created_by == caller.user_id)
+    stmt = (
+        select(IngestTask, ReviewTask)
+        .outerjoin(ReviewTask, ReviewTask.source_ingest_task_id == IngestTask.id)
+        .where(IngestTask.created_by == caller.user_id)
+    )
+    if final_status is not None:
+        status = effective_status_expression()
+        display_status = case(
+            (status == "pending_confirmation", "awaiting_confirmation"),
+            (status.in_(("pending", "processing")), "processing"),
+            else_=status,
+        )
+        stmt = stmt.where(display_status == final_status)
+    if duplicate_result is not None:
+        decision = case(
+            (IngestTask.duplicate_decision == "skip", "skipped"),
+            (IngestTask.duplicate_decision == "independent", "independent"),
+            else_="none",
+        )
+        stmt = stmt.where(decision == duplicate_result)
     if task_id is not None:
         stmt = stmt.where(IngestTask.id == task_id)
     if scope is not None:
@@ -961,12 +982,17 @@ async def list_my_uploads(
         stmt = stmt.where(IngestTask.created_at >= since)
     if until is not None:
         stmt = stmt.where(IngestTask.created_at <= until)
-    tasks = list(
-        (await session.execute(stmt.order_by(IngestTask.created_at.desc()).limit(500))).scalars()
-    )
+    total = await session.scalar(stmt.with_only_columns(func.count(IngestTask.id)))
+    rows = (
+        await session.execute(
+            stmt.order_by(IngestTask.created_at.desc(), IngestTask.id.desc())
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+        )
+    ).all()
     permitted_project_ids = {
         task.target_project_id
-        for task in tasks
+        for task, _ in rows
         if task.target_project_id is not None
         and task.target_project_id in caller.active_project_ids
     }
@@ -978,21 +1004,16 @@ async def list_my_uploads(
             )
         ).tuples()
         project_names = {project_id: project_name for project_id, project_name in project_rows}
-    reviews = await reviews_by_task(session, tasks)
     items = [
         my_upload_projection(
             task,
-            review=reviews.get(task.id),
+            review=review,
             project_name=(
                 project_names.get(task.target_project_id)
                 if task.target_project_id is not None
                 else None
             ),
         )
-        for task in tasks
+        for task, review in rows
     ]
-    if final_status is not None:
-        items = [item for item in items if item.final_status == final_status]
-    if duplicate_result is not None:
-        items = [item for item in items if item.duplicate_result == duplicate_result]
-    return items
+    return items, int(total or 0)

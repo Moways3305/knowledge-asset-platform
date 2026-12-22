@@ -58,6 +58,7 @@ def inbox_filter(
 
 @router.get("/inbox", response_model=InboxResponse)
 async def inbox(
+    summary_only: bool = False,
     filters: InboxFilter = Depends(inbox_filter),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
@@ -67,7 +68,7 @@ async def inbox(
     storage: LocalFileStorage = Depends(get_storage),
 ):
     return await notification_inbox.inbox(
-        session, caller, filters, page, page_size, storage, snapshot_at
+        session, caller, filters, page, page_size, storage, snapshot_at, summary_only=summary_only
     )
 
 

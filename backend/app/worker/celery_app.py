@@ -55,6 +55,7 @@ def _make_celery() -> Celery:
         task_acks_late=True,
         task_default_queue=s.celery_default_queue,
         task_routes={
+            "ai_workspace.execute": {"queue": s.celery_ai_queue or s.celery_default_queue},
             "weknora.parse_reconcile": {"queue": s.celery_parse_queue},
             "notifications.dispatch_pending": {"queue": s.celery_notification_queue},
             "ingest.process_upload": {"queue": s.celery_ocr_queue},

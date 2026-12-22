@@ -90,6 +90,16 @@ async def resolve(
             return facts.get(model, {}).get(key)
         return await session.get(model, key)
 
+    async def correction_matches(asset_id, *, status=None, reported=False):
+        if facts is not None and KnowledgeCorrection in facts:
+            return (asset_id, status, reported) in facts[KnowledgeCorrection]
+        query = select(KnowledgeCorrection.id).where(KnowledgeCorrection.asset_id == asset_id)
+        if status:
+            query = query.where(KnowledgeCorrection.status == status)
+        if reported:
+            query = query.where(KnowledgeCorrection.reporter_user_id == caller.user_id)
+        return bool(await session.scalar(query.limit(1)))
+
     if not caller.is_active or (not caller.is_business_user and not _ops_viewer(caller)):
         return None
     if row.target_kind == "maintenance_ops":
@@ -264,14 +274,7 @@ async def resolve(
             return None
         visible = decide(caller, asset, AccessLayer.discovery).allowed
         if row.event_type in {"knowledge.resolved", "knowledge.closed"} and not visible:
-            reported = await session.scalar(
-                select(KnowledgeCorrection.id)
-                .where(
-                    KnowledgeCorrection.asset_id == asset.id,
-                    KnowledgeCorrection.reporter_user_id == caller.user_id,
-                )
-                .limit(1)
-            )
+            reported = await correction_matches(asset.id, reported=True)
             # A detached permission projection; never mutate the archived ORM row.
             projection = KnowledgeAsset(
                 scope=asset.scope,
@@ -301,16 +304,7 @@ async def resolve(
                     due is not None and due.replace(tzinfo=due.tzinfo or timezone.utc) <= utc_now()
                 )
                 if row.event_type == "knowledge.correction":
-                    action_required = bool(
-                        await session.scalar(
-                            select(KnowledgeCorrection.id)
-                            .where(
-                                KnowledgeCorrection.asset_id == asset.id,
-                                KnowledgeCorrection.status == "open",
-                            )
-                            .limit(1)
-                        )
-                    )
+                    action_required = await correction_matches(asset.id, status="open")
                 if row.event_type == "knowledge.assigned":
                     if asset.maintainer_user_id != caller.user_id:
                         return None
@@ -322,30 +316,13 @@ async def resolve(
                             due is not None
                             and due.replace(tzinfo=due.tzinfo or timezone.utc) <= utc_now()
                         )
-                        or bool(
-                            await session.scalar(
-                                select(KnowledgeCorrection.id)
-                                .where(
-                                    KnowledgeCorrection.asset_id == asset.id,
-                                    KnowledgeCorrection.status == "open",
-                                )
-                                .limit(1)
-                            )
-                        )
+                        or await correction_matches(asset.id, status="open")
                     )
             elif row.event_type == "knowledge.closed":
                 action_required = False
             else:
-                action_required = bool(
-                    await session.scalar(
-                        select(KnowledgeCorrection.id)
-                        .where(
-                            KnowledgeCorrection.asset_id == asset.id,
-                            KnowledgeCorrection.reporter_user_id == caller.user_id,
-                            KnowledgeCorrection.status == "resolved",
-                        )
-                        .limit(1)
-                    )
+                action_required = await correction_matches(
+                    asset.id, status="resolved", reported=True
                 )
             status = "needs_action" if action_required else "completed"
     else:
@@ -374,7 +351,9 @@ async def resolve(
     )
 
 
-async def preload_targets(session: AsyncSession, rows: list[BusinessNotification]) -> dict:
+async def preload_targets(
+    session: AsyncSession, rows: list[BusinessNotification], *, caller=None
+) -> dict:
     """Request-local facts for one bounded chunk; resolve still enforces permissions."""
     facts: dict[Any, dict[Any, Any]] = {}
     models: dict[str, Any] = {
@@ -428,6 +407,29 @@ async def preload_targets(session: AsyncSession, rows: list[BusinessNotification
                 ).all()
             }
         )
+    if caller is not None:
+        corrections = facts[KnowledgeCorrection] = {}
+        ids = {
+            r.target_id
+            for r in rows
+            if r.target_kind == "knowledge_asset" and r.event_type.startswith("knowledge.")
+        }
+        if ids:
+            mine = KnowledgeCorrection.reporter_user_id == caller.user_id
+            for asset_id, status, reported in await session.execute(
+                select(KnowledgeCorrection.asset_id, KnowledgeCorrection.status, mine)
+                .where(
+                    KnowledgeCorrection.asset_id.in_(ids),
+                    mine | (KnowledgeCorrection.status == "open"),
+                )
+                .distinct()
+            ):
+                if reported:
+                    corrections[asset_id, None, True] = True
+                    corrections[asset_id, status, True] = True
+                if status == "open":
+                    corrections[asset_id, "open", False] = True
+
     version_ids = {
         item.current_version_id
         for item in facts[KnowledgeAsset].values()

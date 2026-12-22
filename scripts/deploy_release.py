@@ -18,6 +18,7 @@ APPLICATION_SERVICES = (
     "ocr_worker",
     "parse_worker",
     "notification_worker",
+    "ai_worker",
     "beat",
     "frontend",
 )

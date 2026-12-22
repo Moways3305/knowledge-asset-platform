@@ -9,7 +9,6 @@ import type {
   IngestConfirmResponseDTO,
   IngestUploadResponseDTO,
   IngestTaskStatusDTO,
-  MyUploadItemDTO,
   MyUploadListDTO,
   PendingIngestItemDTO,
   PendingIngestListResponseDTO,
@@ -264,14 +263,18 @@ export async function decideUploadDuplicate(input: {
 export async function fetchMyUploads(
   filters: {
     taskId?: string;
+    page?: number;
+    pageSize?: number;
     scope?: string;
     finalStatus?: string;
     duplicateResult?: string;
     since?: string;
     until?: string;
   } = {},
-): Promise<MyUploadItemDTO[]> {
+): Promise<MyUploadListDTO> {
   const query = new URLSearchParams();
+  if (filters.page) query.set("page", String(filters.page));
+  if (filters.pageSize) query.set("page_size", String(filters.pageSize));
   if (filters.taskId) query.set("task_id", filters.taskId);
   if (filters.scope) query.set("scope", filters.scope);
   if (filters.finalStatus) query.set("final_status", filters.finalStatus);
@@ -279,10 +282,9 @@ export async function fetchMyUploads(
   if (filters.since) query.set("since", filters.since);
   if (filters.until) query.set("until", filters.until);
   const suffix = query.toString();
-  const response = await apiGet<MyUploadListDTO>(
+  return apiGet<MyUploadListDTO>(
     suffix ? `/api/v1/ingest/my-uploads?${suffix}` : "/api/v1/ingest/my-uploads",
   );
-  return response.items;
 }
 
 export async function bulkConfirmIngest(input: {

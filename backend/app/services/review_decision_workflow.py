@@ -361,6 +361,42 @@ async def approve(
     )
 
 
+async def _retire_unpublished_asset(
+    session: AsyncSession, review: ReviewTask, task: IngestTask, caller: CallerContext
+) -> None:
+    """Withdraw only the provisional version created by this project approval."""
+    asset = await session.scalar(
+        select(KnowledgeAsset)
+        .join(KnowledgeAssetVersion, KnowledgeAssetVersion.asset_id == KnowledgeAsset.id)
+        .where(
+            KnowledgeAsset.id == task.result_asset_id,
+            KnowledgeAsset.id == review.target_asset_id,
+            KnowledgeAsset.project_id == review.target_project_id,
+            KnowledgeAsset.scope == KnowledgeScope.project.value,
+            KnowledgeAsset.asset_status == "processing",
+            KnowledgeAsset.owner_user_id == review.submitted_by,
+            KnowledgeAsset.owner_user_id == task.created_by,
+            KnowledgeAsset.deleted_at.is_(None),
+            KnowledgeAssetVersion.version_status == "active",
+            KnowledgeAsset.current_version_id == KnowledgeAssetVersion.id,
+            KnowledgeAssetVersion.id == task.result_version_id,
+        )
+        .execution_options(populate_existing=True)
+        .with_for_update()
+    )
+    if asset is None:
+        raise _denied(409, "project_ingest_result_changed", "项目提交关联版本已变化")
+    # A rejected review has no published target. Keep the old ID in the audit
+    # event so the upload can be removed through the normal guarded cleanup.
+    asset.asset_status = "deleted"
+    asset.deleted_at = utc_now()
+    asset.deleted_by = caller.user_id
+    asset.delete_reason = "项目入库申请已拒绝"
+    review.target_asset_id = None
+    task.result_asset_id = None
+    task.result_version_id = None
+
+
 async def reject(
     session: AsyncSession,
     caller: CallerContext,
@@ -497,12 +533,21 @@ async def reject(
             comment=comment,
             decided_at=datetime.now(timezone.utc),
         )
+        provisional_id = task.target_asset_id
+        ingest_task = None
         if task.source_ingest_task_id is not None:
             ingest_task = await session.get(
-                IngestTask, task.source_ingest_task_id, populate_existing=True
+                IngestTask,
+                task.source_ingest_task_id,
+                populate_existing=True,
+                with_for_update=provisional_id is not None,
             )
-            if ingest_task is not None:
-                ingest_task.status = "rejected"
+        if provisional_id is not None and ingest_task is None:
+            raise _denied(409, "project_ingest_result_changed", "项目提交关联资料已变化")
+        if ingest_task is not None:
+            if provisional_id is not None or ingest_task.result_asset_id is not None:
+                await _retire_unpublished_asset(session, task, ingest_task, caller)
+            ingest_task.status = "rejected"
         await audit_service.record_event(
             session,
             caller=caller,
@@ -511,6 +556,7 @@ async def reject(
             trace_id=trace_id,
             target_type="review_task",
             target_id=task.id,
+            before={"target_asset_id": str(provisional_id)} if provisional_id else None,
             after={"status": task.status, "review_type": task.review_type},
             project_id=task.target_project_id,
         )

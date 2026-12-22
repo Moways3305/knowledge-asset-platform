@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -46,6 +47,7 @@ async def list_reviews(
     *,
     review_type: str | None = None,
     status: str | None = None,
+    workbench_day: tuple[datetime, datetime] | None = None,
 ) -> list[ReviewListItem]:
     items, _ = await list_reviews_page(
         session,
@@ -54,6 +56,7 @@ async def list_reviews(
         status=status,
         page=1,
         page_size=None,
+        workbench_day=workbench_day,
     )
     return items
 
@@ -68,6 +71,7 @@ async def list_reviews_page(
     status: str | None = None,
     page: int = 1,
     page_size: int | None = 100,
+    workbench_day: tuple[datetime, datetime] | None = None,
 ) -> tuple[list[ReviewListItem], int]:
     if not caller.is_business_user:
         raise _denied(403, "admin_business_permission_denied", "仅业务用户可查看审核队列")
@@ -87,6 +91,19 @@ async def list_reviews_page(
     if _is_governance(caller):
         visibility.append(ReviewTask.review_type == ReviewType.project_to_company.value)
     stmt = stmt.where(or_(*visibility))
+    if workbench_day:
+        start, end = workbench_day
+        stmt = stmt.where(
+            ReviewTask.status.not_in(_TERMINAL)
+            | (
+                (ReviewTask.reviewed_at >= start)
+                & (ReviewTask.reviewed_at < end)
+                & (
+                    (ReviewTask.reviewer_user_id == caller.user_id)
+                    | (ReviewTask.submitted_by == caller.user_id)
+                )
+            )
+        )
     if project_id is not None:
         stmt = stmt.where(ReviewTask.target_project_id == project_id)
     if queue == "open":

@@ -326,3 +326,16 @@ async def test_disabled_in_app_is_applied_only_to_new_messages(client, db_sessio
 async def test_bulk_requires_explicit_scope_and_timezone(client, payload):
     response = await client.post(f"{API}/inbox/actions", headers=HEADERS, json=payload)
     assert response.status_code == 422
+
+
+async def test_conflicting_bulk_scope_is_rejected(client):
+    for extra in (
+        {"filters": {"view": "unread", "read_only": True}, "all_matching": True},
+        {"group_ids": ["one"], "excluded_group_ids": ["two"]},
+    ):
+        response = await client.post(
+            f"{API}/inbox/actions",
+            headers=HEADERS,
+            json={"action": "archive", "snapshot_at": utc_now().isoformat(), **extra},
+        )
+        assert response.status_code == 422

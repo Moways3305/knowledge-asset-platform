@@ -374,6 +374,47 @@ describe("KnowledgeListPage reference implementation", () => {
     expect(path).not.toBeInTheDocument();
   });
 
+  it("includes child folders in both search modes only when selected on a parent", async () => {
+    const child = {
+      ...directories[0],
+      directory_key: "company.child",
+      parent_key: "company.methodology",
+      name: "下级模板",
+    };
+    vi.mocked(fetchKnowledgeDirectories).mockResolvedValue([...directories, child]);
+    renderPage("/knowledge?scope=company&directory_key=company.methodology&page=2");
+    const toggle = await screen.findByRole("checkbox", { name: "包含子目录" });
+    expect(toggle).not.toBeChecked();
+    fireEvent.click(toggle);
+    await waitFor(() =>
+      expect(fetchKnowledgePage).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          directoryKey: "company.methodology",
+          includeDescendants: true,
+          page: 1,
+        }),
+      ),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "正文与摘要" }));
+    fireEvent.change(await screen.findByLabelText("正文关键词或内容描述"), {
+      target: { value: "方法" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "检索内容" }));
+    await waitFor(() =>
+      expect(searchKnowledge).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          filters: expect.objectContaining({
+            directory_key: "company.methodology",
+            include_descendants: true,
+          }),
+        }),
+        expect.any(AbortSignal),
+      ),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /下级模板/ }));
+    expect(screen.queryByRole("checkbox", { name: "包含子目录" })).not.toBeInTheDocument();
+  });
+
   it("opens third-level company folders and retains the parent navigation", async () => {
     const child = {
       ...directories[0],

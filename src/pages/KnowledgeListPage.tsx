@@ -113,6 +113,9 @@ export default function KnowledgeListPage() {
     authMe,
     selectedProject,
     directoryAncestors,
+    canIncludeDescendants,
+    includeDescendants,
+    setIncludeDescendants,
     contentSearch,
     hasLoaded,
     loading,
@@ -498,7 +501,9 @@ export default function KnowledgeListPage() {
                       </h2>
                       <p>
                         {directory
-                          ? "在当前目录查找资料，点击标题快速查看摘要。"
+                          ? includeDescendants
+                            ? "在当前目录及子目录查找资料，点击标题快速查看摘要。"
+                            : "在当前目录查找资料，点击标题快速查看摘要。"
                           : showGlobalSearch
                             ? "从有权访问的正文与摘要中查找所需内容。"
                             : "选择分类，进入对应的资料目录。"}
@@ -591,6 +596,16 @@ export default function KnowledgeListPage() {
                     >
                       正文与摘要
                     </button>
+                    {canIncludeDescendants && (
+                      <label className="kbl-include-descendants">
+                        <input
+                          type="checkbox"
+                          checked={includeDescendants}
+                          onChange={(event) => setIncludeDescendants(event.target.checked)}
+                        />
+                        包含子目录
+                      </label>
+                    )}
                   </div>
                 )}
                 {((directory && contentSearch) || showGlobalSearch) && (
@@ -601,7 +616,9 @@ export default function KnowledgeListPage() {
                         <p>
                           {showGlobalSearch
                             ? "搜索当前身份可见的正文与摘要；跨项目原文仍需逐项申请。"
-                            : "仅检索当前目录内可访问的正文与摘要；内容检索使用目录范围和归档选项，不应用列表的其他筛选。"}
+                            : includeDescendants
+                              ? "检索当前目录及子目录内可访问的正文与摘要。列表的其他筛选条件不适用。"
+                              : "仅检索当前目录内可访问的正文与摘要。列表的其他筛选条件不适用。"}
                         </p>
                       </div>
                     </div>

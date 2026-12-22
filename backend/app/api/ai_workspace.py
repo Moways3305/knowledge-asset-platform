@@ -79,10 +79,16 @@ async def create_session(
 @router.get("/sessions/{session_id}", response_model=SessionDetail)
 async def detail(
     session_id: uuid.UUID,
+    turns: int | None = Query(None, ge=1, le=50),
+    first_run: uuid.UUID | None = None,
+    older: bool = False,
+    known: str = Query("", max_length=6000),
     caller: CallerContext = Depends(get_caller_context),
     session: AsyncSession = Depends(get_db),
 ):
-    return await service.detail(session, caller, session_id)
+    return await service.detail(
+        session, caller, session_id, turns=turns, first_run=first_run, older=older, known=known
+    )
 
 
 @router.patch("/sessions/{session_id}", response_model=SessionOut)

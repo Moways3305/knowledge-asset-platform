@@ -14,6 +14,7 @@ from datetime import timedelta
 from fastapi import HTTPException
 from sqlalchemy import delete, or_, select, update
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import load_only
 
 from app.core.config import get_settings
 from app.core.personal_information import redact_personal_information as redact
@@ -24,6 +25,7 @@ from app.models.ai_workspace import (
     WorkspaceEvent,
     WorkspaceMessage,
     WorkspaceRun,
+    WorkspaceSchedule,
     WorkspaceSession,
 )
 from app.schemas.ai_workspace import (
@@ -36,6 +38,7 @@ from app.schemas.ai_workspace import (
     RunOut,
     SessionDetail,
     SessionOut,
+    TranscriptWindow,
 )
 from app.services import workspace_inference, workspace_memory, workspace_planning, workspace_tools
 from app.services import workspace_registry as registry
@@ -188,6 +191,11 @@ async def delete_session(session, caller, session_id):
     await session.execute(
         update(WorkspaceSession).where(WorkspaceSession.id == session_id).values(active_run_id=None)
     )
+    await session.execute(
+        update(WorkspaceSchedule)
+        .where(WorkspaceSchedule.last_session_id == session_id)
+        .values(last_session_id=None)
+    )
     for table in (
         WorkspaceAction,
         WorkspaceArtifact,
@@ -268,22 +276,144 @@ async def refs_visible(session, caller, refs, memo):
     return True
 
 
-async def detail(session, caller, session_id, *, memo=None):
+def _transcript_delta(
+    state: dict[uuid.UUID, list], known: str
+) -> tuple[list[str], list[uuid.UUID]]:
+    """Bound cache hints to 200 even after expanding a very long history."""
+    cached = set(known.split("."))
+    hints = []
+    changed = []
+    buckets: dict[int, list] = {}
+    for index, (key, facts) in enumerate(state.items()):
+        revision = hashlib.sha256(json.dumps(facts, default=str).encode()).hexdigest()[:24]
+        if len(state) > 200 and index < len(state) - 100:
+            # Stable buckets keep loading earlier history from invalidating every
+            # old turn. A changed bucket is refreshed together, including revocations.
+            buckets.setdefault(key.int % 100, []).append((key, revision))
+        else:
+            hints.append(revision)
+            if revision not in cached:
+                changed.append(key)
+    for group in buckets.values():
+        digest = hashlib.sha256("".join(rev for _, rev in group).encode()).hexdigest()[:24]
+        hints.append(digest)
+        if digest not in cached:
+            changed.extend(key for key, rev in group if rev not in cached)
+    return hints, changed
+
+
+async def _transcript_window(session, caller, row, memo, turns, first_run, older, known):
+    """Recheck permissions even without journal events. Never load unchanged message bodies."""
+    run = WorkspaceRun
+    query = (
+        select(run)
+        .where(run.session_id == row.id)
+        .options(
+            load_only(
+                run.id,
+                run.created_at,
+                run.context_key,
+                run.source_refs,
+                run.status,
+                run.step_count,
+                run.error_code,
+                run.finished_at,
+                run.next_wake_at,
+            )
+        )
+    )
+    newer = []
+    if first_run:
+        anchor = await session.scalar(
+            select(run.created_at).where(run.session_id == row.id, run.id == first_run)
+        )
+        if anchor is not None:
+            at_or_after = (run.created_at > anchor) | (
+                (run.created_at == anchor) & (run.id >= first_run)
+            )
+            newer = list(
+                await session.scalars(query.where(at_or_after).order_by(run.created_at, run.id))
+            )
+            query = query.where(~at_or_after)
+    limit = turns if older or not newer else 0
+    previous = list(
+        await session.scalars(query.order_by(run.created_at.desc(), run.id.desc()).limit(limit + 1))
+    )
+    runs = list(reversed(previous[:limit])) + newer
+    state = {}
+    for r in runs:
+        state[r.id] = [
+            r.id,
+            r.status,
+            r.step_count,
+            r.error_code,
+            r.finished_at,
+            r.next_wake_at,
+            await run_visible(session, caller, r, memo),
+        ]
+    if runs:
+        # Journal entries cover changes to the active run's plan, usage and receipts.
+        if row.active_run_id in state:
+            state[row.active_run_id].append(row.event_seq)
+        for model, version in (
+            (WorkspaceMessage, WorkspaceMessage.event_seq),
+            (WorkspaceArtifact, WorkspaceArtifact.revision),
+            (WorkspaceAction, WorkspaceAction.updated_at),
+        ):
+            query = (
+                select(model.run_id, model.id, version, model.source_refs)
+                .where(model.session_id == row.id, model.run_id.in_(state.keys()))
+                .order_by(model.id)
+            )
+            for run_id, item_id, revision, refs in await session.execute(query):
+                visible = await refs_visible(session, caller, refs or [], memo)
+                state[run_id].append((item_id, revision, visible))
+    # Opaque cache hints only. A client-supplied fingerprint can suppress a turn
+    # in its own response, never grant permission to read it.
+    revisions, changed = _transcript_delta(state, known)
+    return TranscriptWindow(
+        run_ids=list(state), revisions=revisions, has_older=len(previous) > limit
+    ), changed
+
+
+async def detail(
+    session, caller, session_id, *, memo=None, turns=None, first_run=None, older=False, known=""
+):
     if memo is None:
         memo = {"contexts": {}, "sources": {}}
     row = await owned(session, caller, session_id)
+    window = None
+    changed = None
+    if turns is not None:
+        window, changed = await _transcript_window(
+            session, caller, row, memo, turns, first_run, older, known
+        )
+        if not changed:
+            return SessionDetail(
+                session=SessionOut.model_validate(row),
+                window=window,
+                messages=[],
+                runs=[],
+                artifacts=[],
+                actions=[],
+            )
+
+    def scoped(model):
+        stmt = select(model).where(model.session_id == session_id)
+        if changed is not None:
+            key = model.id if model is WorkspaceRun else model.run_id
+            stmt = stmt.where(key.in_(changed))
+        return stmt
+
     runs = list(
         await session.scalars(
-            select(WorkspaceRun)
-            .where(WorkspaceRun.session_id == session_id)
-            .order_by(WorkspaceRun.created_at, WorkspaceRun.id)
+            scoped(WorkspaceRun).order_by(WorkspaceRun.created_at, WorkspaceRun.id)
         )
     )
     hidden = {r.id for r in runs if not await run_visible(session, caller, r, memo)}
     messages = list(
         await session.scalars(
-            select(WorkspaceMessage)
-            .where(WorkspaceMessage.session_id == session_id)
+            scoped(WorkspaceMessage)
             # A worker clock can lag the API clock. Older messages lack sequence numbers.
             .order_by(
                 WorkspaceMessage.event_seq.nulls_first(),
@@ -294,9 +424,7 @@ async def detail(session, caller, session_id, *, memo=None):
     )
     artifacts = list(
         await session.scalars(
-            select(WorkspaceArtifact)
-            .where(WorkspaceArtifact.session_id == session_id)
-            .order_by(WorkspaceArtifact.created_at, WorkspaceArtifact.id)
+            scoped(WorkspaceArtifact).order_by(WorkspaceArtifact.created_at, WorkspaceArtifact.id)
         )
     )
     safe_messages = []
@@ -321,9 +449,7 @@ async def detail(session, caller, session_id, *, memo=None):
         artifact.title, artifact.content = redact(artifact.title), redact(artifact.content)
     actions = list(
         await session.scalars(
-            select(WorkspaceAction)
-            .where(WorkspaceAction.session_id == session_id)
-            .order_by(WorkspaceAction.created_at, WorkspaceAction.seq)
+            scoped(WorkspaceAction).order_by(WorkspaceAction.created_at, WorkspaceAction.seq)
         )
     )
     pending = {
@@ -334,6 +460,7 @@ async def detail(session, caller, session_id, *, memo=None):
         and await refs_visible(session, caller, a.source_refs or [], memo)
     }
     return SessionDetail(
+        window=window,
         session=SessionOut.model_validate(row),
         messages=safe_messages,
         runs=[run_out(r, pending.get(r.id)) for r in runs],
@@ -1424,7 +1551,12 @@ async def execute(maker, run_id):
         changed = await session.execute(
             update(WorkspaceRun)
             .where(WorkspaceRun.id == run_id, WorkspaceRun.status == "queued")
-            .values(status="running", claim=claim, lease_until=utc_now() + timedelta(minutes=3))
+            .values(
+                status="running",
+                claim=claim,
+                next_wake_at=None,
+                lease_until=utc_now() + timedelta(minutes=3),
+            )
         )
         await session.commit()
         if changed.rowcount != 1:
@@ -1495,7 +1627,7 @@ async def execute(maker, run_id):
             pass
 
 
-async def recover(maker):
+async def recover(maker, *, dispatch=None):
     """Reclaim expired workers and observe due external tasks from durable state."""
 
     cutoff = utc_now()
@@ -1533,14 +1665,48 @@ async def recover(maker):
             if changed.rowcount:
                 await journal(session, run.session_id, run_id, "resumed", "从已保存进度继续执行")
             await session.commit()
+    # A short dispatch reservation prevents each beat from republishing the
+    # entire backlog. A lost broker delivery becomes eligible on a later tick.
+    reserved_until = cutoff + timedelta(minutes=5)
     async with maker() as session:
         queued = list(
             await session.scalars(
                 select(WorkspaceRun.id)
-                .where(WorkspaceRun.status == "queued")
-                .order_by(WorkspaceRun.created_at)
-                .limit(3)
+                .join(WorkspaceSession, WorkspaceSession.active_run_id == WorkspaceRun.id)
+                .where(
+                    WorkspaceRun.status == "queued",
+                    or_(WorkspaceRun.next_wake_at.is_(None), WorkspaceRun.next_wake_at <= cutoff),
+                )
+                .order_by(WorkspaceRun.created_at, WorkspaceRun.id)
+                .limit(20)
+                .with_for_update(skip_locked=True, of=WorkspaceRun)
             )
         )
-    for run_id in queued:
-        await execute(maker, run_id)
+        if dispatch and queued:
+            await session.execute(
+                update(WorkspaceRun)
+                .where(WorkspaceRun.id.in_(queued), WorkspaceRun.status == "queued")
+                .values(next_wake_at=reserved_until)
+            )
+            await session.commit()
+    for index, run_id in enumerate(queued):
+        if dispatch is None:
+            await execute(maker, run_id)
+            continue
+        try:
+            await dispatch(run_id)
+        except Exception:
+            # Retry unpublished IDs on the next tick. Never cancel a later lease
+            # or a worker that claimed a message before the broker errored.
+            async with maker() as session:
+                await session.execute(
+                    update(WorkspaceRun)
+                    .where(
+                        WorkspaceRun.id.in_(queued[index:]),
+                        WorkspaceRun.status == "queued",
+                        WorkspaceRun.next_wake_at == reserved_until,
+                    )
+                    .values(next_wake_at=None)
+                )
+                await session.commit()
+            raise

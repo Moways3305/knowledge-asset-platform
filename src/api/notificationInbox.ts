@@ -35,6 +35,7 @@ export interface InboxAction {
   snapshot_at: string;
   filters: InboxFilter;
   group_ids?: string[];
+  excluded_group_ids?: string[];
   all_matching?: boolean;
 }
 export interface NotificationPreferences {
@@ -53,9 +54,10 @@ export async function fetchInbox(
   page = 1,
   snapshot?: string,
   signal?: AbortSignal,
+  summaryOnly = false,
 ): Promise<InboxResponse> {
   const data = await apiGet<InboxResponse>(
-    `/api/v1/notifications/inbox?${query({ ...filters, page, snapshot_at: snapshot })}`,
+    `/api/v1/notifications/inbox?${query({ ...filters, page, snapshot_at: snapshot, summary_only: summaryOnly || undefined })}`,
     signal,
   );
   if (

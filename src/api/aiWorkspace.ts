@@ -71,7 +71,14 @@ export interface WorkspaceArtifact {
   created_at: string;
   updated_at: string;
 }
+export interface TranscriptWindow {
+  run_ids: string[];
+  revisions: string[];
+  has_older: boolean;
+}
+
 export interface WorkspaceDetail {
+  window?: TranscriptWindow | null;
   session: WorkspaceSession;
   messages: WorkspaceMessage[];
   runs: WorkspaceRun[];
@@ -113,8 +120,21 @@ export const createWorkspaceSession = (request_id: string, agent_key: string | n
 export const renameWorkspaceSession = (id: string, title: string) =>
   apiPatch<WorkspaceSession>(sessionPath(id), { title });
 export const deleteWorkspaceSession = (id: string) => apiDelete<void>(sessionPath(id));
-export const getWorkspaceDetail = (id: string, signal?: AbortSignal) =>
-  apiGet<WorkspaceDetail>(sessionPath(id), signal);
+export const getWorkspaceDetail = (
+  id: string,
+  signal?: AbortSignal,
+  previous?: TranscriptWindow | null,
+  older = false,
+) => {
+  const query = new URLSearchParams({ turns: "20" });
+  if (previous?.run_ids.length) {
+    query.set("first_run", previous.run_ids[0]);
+    // Keep the URL bounded. Missing cache hints only cause a fresh projection.
+    query.set("known", previous.revisions.slice(-200).join("."));
+    if (older) query.set("older", "true");
+  }
+  return apiGet<WorkspaceDetail>(`${sessionPath(id)}?${query}`, signal);
+};
 export const getWorkspaceEvents = (id: string, after: number, signal?: AbortSignal) =>
   apiGet<{ events: WorkspaceEvent[]; cursor: number }>(
     `${sessionPath(id)}/events?after=${after}`,

@@ -38,7 +38,9 @@ python scripts/deploy_release.py --origin https://kap.example.com --sync-only --
 此参数只允许旧入口返回 404 或空身份，不跳过网络故障、认证错误或已有身份不匹配。
 无法核实基线时先补发布记录，不随意选择提交，不把历史日志直接认定为已验证部署。
 
-入口按顺序构建七个镜像（`migrate、backend、worker、ocr_worker、parse_worker、beat、frontend`）、启动数据库/Redis、迁移、只读身份冲突预检、更新六个应用服务并等待健康。构建和更新复用同一服务清单，OCR 与解析对账消费者均不得遗漏。
+入口按顺序为九个服务构建镜像（`migrate、backend、worker、ocr_worker、parse_worker、notification_worker、ai_worker、beat、frontend`）、启动数据库/Redis、迁移、只读身份冲突预检、更新八个应用服务并等待健康。构建和更新复用同一服务清单，包括 OCR、解析对账、通知和 AI 独立消费者。
+
+启用 `CELERY_AI_QUEUE=ai_workspace` 前，确认 `ai_worker` 可以消费该队列。默认额外预留 0.5 CPU 和 1 GiB 内存。自管编排未部署该消费者时保留变量未设置，执行任务继续走普通队列。切换与回退顺序见[生产部署手册](../docs/deployment/PRODUCTION_DEPLOYMENT_RUNBOOK.md)。
 然后在后端容器中通过指定的生产 HTTPS 入口检查：前端静态身份、后端身份、ready、production_ready 与 blockers。
 版本或 commit 不一致、探测失败、发生重定向、配置非生产就绪时均不登记。验证时间是本次探测通过时间，不冒充历史上线时间。
 宿主机必须串行执行发布；构建期间禁止修改工作区。失败不自动回滚数据库或服务，应按生产回滚手册处理。

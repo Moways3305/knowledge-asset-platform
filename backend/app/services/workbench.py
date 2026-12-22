@@ -10,7 +10,7 @@ from typing import TypeVar
 
 from fastapi import HTTPException
 from pydantic import BaseModel
-from sqlalchemy import case, func, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.logging import safe_log_exception
@@ -42,9 +42,11 @@ from app.services import knowledge_insights as insights_service
 from app.services import original_access as original_access_service
 from app.services import review as review_service
 from app.services.discoverable_projects import list_knowledge_library_projects
+from app.services.ingest_review_state import effective_status_expression
 from app.services.maintenance_access import visible_issue_query
 from app.services.maintenance_rules import ACTIVE, SUGGESTIONS
 from app.services.storage import LocalFileStorage
+from app.services.workbench_uploads import upload_candidates
 
 _logger = logging.getLogger(__name__)
 _SectionT = TypeVar("_SectionT", bound=BaseModel)
@@ -160,11 +162,11 @@ def _task_ref(task_type: str, source_id: object) -> str:
     return f"{task_type}-{digest}"
 
 
-def _waiting_minutes(created_at: datetime | None) -> int | None:
+def _waiting_minutes(created_at: datetime | None, now: datetime) -> int | None:
     if created_at is None:
         return None
     value = created_at if created_at.tzinfo else created_at.replace(tzinfo=timezone.utc)
-    return max(0, int((datetime.now(timezone.utc) - value).total_seconds() // 60))
+    return max(0, int((now - value).total_seconds() // 60))
 
 
 def _priority(*, failed: bool, waiting_minutes: int | None, action_required: bool) -> str:
@@ -175,12 +177,19 @@ def _priority(*, failed: bool, waiting_minutes: int | None, action_required: boo
     return "normal"
 
 
+def _time_key(value: datetime | None) -> datetime:
+    if value is None:
+        return datetime.max.replace(tzinfo=timezone.utc)
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+
 def _sort_tasks(items: list[WorkbenchTaskItem]) -> None:
     items.sort(
         key=lambda item: (
             _PRIORITY_ORDER.get(item.priority, 9),
             _TASK_STATUS_ORDER.get(item.status, 9),
-            -(item.waiting_minutes or 0),
+            _time_key(item.created_at),
+            str(item.resource_id),
             item.task_ref,
         )
     )
@@ -209,9 +218,10 @@ async def build_task_center(
     running_jobs: list[WorkbenchTaskItem] = []
     attention_items: list[WorkbenchTaskItem] = []
     recent_completed: list[WorkbenchTaskItem] = []
+    now = datetime.now(timezone.utc)
     beijing = timezone(timedelta(hours=8))
     start = (
-        datetime.now(beijing)
+        now.astimezone(beijing)
         .replace(hour=0, minute=0, second=0, microsecond=0)
         .astimezone(timezone.utc)
     )
@@ -221,11 +231,11 @@ async def build_task_center(
         return start <= (value if value.tzinfo else value.replace(tzinfo=timezone.utc)) < end
 
     if caller.is_business_user:
-        reviews = await review_service.list_reviews(session, caller)
+        reviews = await review_service.list_reviews(session, caller, workbench_day=(start, end))
         if shared is not None:
             shared["reviews"] = reviews
         for review_item in reviews:
-            waiting = _waiting_minutes(review_item.created_at)
+            waiting = _waiting_minutes(review_item.created_at, now)
             actionable = review_item.can_decide and review_item.status in {
                 "pending_reviewer",
                 "approval_failed",
@@ -308,93 +318,13 @@ async def build_task_center(
                         )
                     )
 
-        ingest_items = await ingest_service.list_pending(
-            session,
-            caller,
-            storage=storage,
-            include_duplicates=False,
-            statuses={
-                "pending",
-                "processing",
-                "pending_confirmation",
-                "waiting_review",
-                "failed",
-                "rejected",
-            },
-        )
-        for ingest_item in ingest_items:
-            waiting = _waiting_minutes(ingest_item.created_at)
-            actionable = ingest_item.status in {"pending_confirmation", "failed", "rejected"}
-            rejected = ingest_item.status == "rejected"
-            waiting_review = ingest_item.status == "waiting_review"
-            failed = ingest_item.status == "failed"
-            next_action = ingest_item.next_action
-            task = WorkbenchTaskItem(
-                task_ref=_task_ref("ingest", ingest_item.id),
-                resource_id=ingest_item.id,
-                task_type="ingest",
-                object_name=(
-                    ingest_item.suggested_title or ingest_item.source_file_name or "待入库资料"
-                ).strip(),
-                status=(
-                    "rejected"
-                    if rejected
-                    else "waiting_review"
-                    if waiting_review
-                    else "failed"
-                    if failed
-                    else "needs_action"
-                    if actionable
-                    else "processing"
-                    if ingest_item.status in {"processing", "waiting_review"}
-                    else "submitted"
-                ),
-                priority=_priority(
-                    failed=failed, waiting_minutes=waiting, action_required=actionable
-                ),
-                assignee=current_name
-                if actionable
-                else "项目审核人"
-                if waiting_review
-                else "系统作业",
-                responsibility="由你确认" if actionable else "由你发起",
-                created_at=ingest_item.created_at,
-                updated_at=ingest_item.updated_at or ingest_item.created_at,
-                waiting_minutes=waiting,
-                next_action_key=next_action.key if next_action and next_action.enabled else None,
-                next_action_label=(
-                    "修改后重新上传"
-                    if rejected
-                    else "查看审核进度"
-                    if waiting_review
-                    else "重试处理"
-                    if ingest_item.retryable
-                    else "重新上传"
-                    if next_action and next_action.key == "replace_file"
-                    else "查看处理说明"
-                    if failed
-                    else "核对并确认"
-                    if actionable
-                    else "等待处理完成"
-                ),
-                route_key="upload",
-                result_summary=(
-                    f"审核已拒绝：{ingest_item.review_comment or '请根据审核要求修改后重新上传。'}"
-                    if rejected
-                    else "处理超时，文件仍可重试"
-                    if ingest_item.error_type == "processing_timeout"
-                    else "源文件不可用，请重新上传"
-                    if ingest_item.error_type == "source_file_unavailable"
-                    else None
-                ),
-            )
-            (my_tasks if actionable or waiting_review else running_jobs).append(task)
-
         access_inbox = await original_access_service.list_requests(
             session, caller, box="inbox", status="pending"
         )
+        if shared is not None:
+            shared["access_total"] = access_inbox.total
         for access_item in access_inbox.items:
-            waiting = _waiting_minutes(access_item.created_at)
+            waiting = _waiting_minutes(access_item.created_at, now)
             my_tasks.append(
                 WorkbenchTaskItem(
                     task_ref=_task_ref("original_access", access_item.request_id),
@@ -413,10 +343,12 @@ async def build_task_center(
                     route_key="original_access",
                 )
             )
-        mine_access = await original_access_service.list_requests(session, caller, box="mine")
+        mine_access = await original_access_service.list_requests(
+            session, caller, box="mine", workbench_day=(start, end)
+        )
         for access_item in mine_access.items:
             if access_item.status == "pending":
-                waiting = _waiting_minutes(access_item.created_at)
+                waiting = _waiting_minutes(access_item.created_at, now)
                 my_tasks.append(
                     WorkbenchTaskItem(
                         task_ref=_task_ref("original_access", access_item.request_id),
@@ -459,53 +391,8 @@ async def build_task_center(
                         )
                     )
 
-        completed_ingest = list(
-            (
-                await session.execute(
-                    select(IngestTask)
-                    .where(
-                        IngestTask.created_by == caller.user_id,
-                        IngestTask.status.in_({"completed", "duplicate_skipped"}),
-                    )
-                    .where(IngestTask.updated_at >= start, IngestTask.updated_at < end)
-                    .order_by(IngestTask.updated_at.desc(), IngestTask.id.desc())
-                )
-            )
-            .scalars()
-            .all()
-        )
-        for completed_ingest_item in completed_ingest:
-            updated = completed_ingest_item.updated_at or completed_ingest_item.created_at
-            if today(updated):
-                recent_completed.append(
-                    WorkbenchTaskItem(
-                        task_ref=_task_ref("ingest", completed_ingest_item.id),
-                        resource_id=completed_ingest_item.id,
-                        task_type="ingest",
-                        object_name=completed_ingest_item.source_file_name.strip()
-                        or "知识资产入库",
-                        status=(
-                            "duplicate_skipped"
-                            if completed_ingest_item.status == "duplicate_skipped"
-                            else "completed"
-                        ),
-                        priority="low",
-                        assignee=current_name,
-                        responsibility="由你发起",
-                        created_at=completed_ingest_item.created_at,
-                        updated_at=updated,
-                        next_action_label="查看入库结果",
-                        route_key="upload",
-                        result_summary=(
-                            "因内容重复已跳过"
-                            if completed_ingest_item.status == "duplicate_skipped"
-                            else "入库已完成"
-                        ),
-                    )
-                )
-
     if is_ops_viewer:
-        jobs = await indexing_ops_service.list_jobs(session, caller)
+        jobs = await indexing_ops_service.list_jobs(session, caller, workbench_day=(start, end))
         for job in jobs.items:
             if job.status not in _JOB_RUNNING_STATUSES | _JOB_TERMINAL_STATUSES:
                 continue
@@ -537,7 +424,7 @@ async def build_task_center(
                 responsibility="运维作业",
                 created_at=job.requested_at,
                 updated_at=job.finished_at or job.started_at or job.requested_at,
-                waiting_minutes=_waiting_minutes(job.requested_at),
+                waiting_minutes=_waiting_minutes(job.requested_at, now),
                 next_action_key="inspect_operation",
                 next_action_label="处理失败项"
                 if mapped_status in {"failed", "partial"}
@@ -627,35 +514,170 @@ async def build_task_center(
             )
         )
 
-    for items in (my_tasks, running_jobs, attention_items, recent_completed):
+    totals = (len(my_tasks), len(running_jobs), len(recent_completed))
+    actions = sum(item.status in {"needs_action", "failed", "rejected"} for item in my_tasks)
+    skips = [0, 0, 0]
+    extra_priority = []
+    if caller.is_business_user:
+        (
+            ids,
+            priority_ids,
+            completed_ingest,
+            counts,
+            skips,
+            upload_actions,
+        ) = await upload_candidates(session, caller, now, start, end, offset, totals)
+        totals = tuple(a + b for a, b in zip(totals, counts, strict=True))
+        actions += upload_actions
+        ingest_items = (
+            await ingest_service.list_pending(
+                session,
+                caller,
+                storage=storage,
+                include_duplicates=False,
+                task_ids=ids | priority_ids,
+            )
+            if ids or priority_ids
+            else []
+        )
+        for ingest_item in ingest_items:
+            waiting = _waiting_minutes(ingest_item.created_at, now)
+            actionable = ingest_item.status in {"pending_confirmation", "failed", "rejected"}
+            rejected = ingest_item.status == "rejected"
+            waiting_review = ingest_item.status == "waiting_review"
+            failed = ingest_item.status == "failed"
+            next_action = ingest_item.next_action
+            task = WorkbenchTaskItem(
+                task_ref=_task_ref("ingest", ingest_item.id),
+                resource_id=ingest_item.id,
+                task_type="ingest",
+                object_name=(
+                    ingest_item.suggested_title or ingest_item.source_file_name or "待入库资料"
+                ).strip(),
+                status=(
+                    "rejected"
+                    if rejected
+                    else "waiting_review"
+                    if waiting_review
+                    else "failed"
+                    if failed
+                    else "needs_action"
+                    if actionable
+                    else "processing"
+                    if ingest_item.status in {"processing", "waiting_review"}
+                    else "submitted"
+                ),
+                priority=_priority(
+                    failed=failed, waiting_minutes=waiting, action_required=actionable
+                ),
+                assignee=current_name
+                if actionable
+                else "项目审核人"
+                if waiting_review
+                else "系统作业",
+                responsibility="由你确认" if actionable else "由你发起",
+                created_at=ingest_item.created_at,
+                updated_at=ingest_item.updated_at or ingest_item.created_at,
+                waiting_minutes=waiting,
+                next_action_key=next_action.key if next_action and next_action.enabled else None,
+                next_action_label=(
+                    "修改后重新上传"
+                    if rejected
+                    else "查看审核进度"
+                    if waiting_review
+                    else "重试处理"
+                    if ingest_item.retryable
+                    else "重新上传"
+                    if next_action and next_action.key == "replace_file"
+                    else "查看处理说明"
+                    if failed
+                    else "核对并确认"
+                    if actionable
+                    else "等待处理完成"
+                ),
+                route_key="upload",
+                result_summary=(
+                    f"审核已拒绝：{ingest_item.review_comment or '请根据审核要求修改后重新上传。'}"
+                    if rejected
+                    else "处理超时，文件仍可重试"
+                    if ingest_item.error_type == "processing_timeout"
+                    else "源文件不可用，请重新上传"
+                    if ingest_item.error_type == "source_file_unavailable"
+                    else None
+                ),
+            )
+            if ingest_item.id in ids:
+                (my_tasks if actionable or waiting_review else running_jobs).append(task)
+            else:
+                extra_priority.append(task)
+
+        for completed_ingest_item in completed_ingest:
+            updated = completed_ingest_item.updated_at or completed_ingest_item.created_at
+            if today(updated):
+                recent_completed.append(
+                    WorkbenchTaskItem(
+                        task_ref=_task_ref("ingest", completed_ingest_item.id),
+                        resource_id=completed_ingest_item.id,
+                        task_type="ingest",
+                        object_name=completed_ingest_item.source_file_name.strip()
+                        or "知识资产入库",
+                        status=(
+                            "duplicate_skipped"
+                            if completed_ingest_item.status == "duplicate_skipped"
+                            else "completed"
+                        ),
+                        priority="low",
+                        assignee=current_name,
+                        responsibility="由你发起",
+                        created_at=completed_ingest_item.created_at,
+                        updated_at=updated,
+                        next_action_label="查看入库结果",
+                        route_key="upload",
+                        result_summary=(
+                            "因内容重复已跳过"
+                            if completed_ingest_item.status == "duplicate_skipped"
+                            else "入库已完成"
+                        ),
+                    )
+                )
+
+    for items in (my_tasks, running_jobs, attention_items):
         _sort_tasks(items)
+    recent_completed.sort(
+        key=lambda item: (_time_key(item.updated_at), str(item.resource_id), item.task_ref),
+        reverse=True,
+    )
     priority_items = sorted(
-        [*my_tasks, *attention_items],
-        key=lambda item: (_PRIORITY_ORDER.get(item.priority, 9), -(item.waiting_minutes or 0)),
+        [*my_tasks, *extra_priority, *attention_items],
+        key=lambda item: (
+            _PRIORITY_ORDER.get(item.priority, 9),
+            _time_key(item.created_at),
+            _TASK_STATUS_ORDER.get(item.status, 9),
+            str(item.resource_id),
+            item.task_ref,
+        ),
     )[:5]
     summary = WorkbenchTaskSummary(
-        needs_action=sum(
-            item.status in {"needs_action", "failed", "rejected"} for item in my_tasks
-        ),
-        running=len(running_jobs),
+        needs_action=actions,
+        running=totals[1],
         attention=len(attention_items),
-        completed_today=len(recent_completed),
+        completed_today=totals[2],
     )
-    has_items = any((my_tasks, running_jobs, attention_items, recent_completed))
+    has_items = any(totals) or bool(attention_items)
     return WorkbenchTaskCenterSection(
         status=WorkbenchSectionStatus.available if has_items else WorkbenchSectionStatus.empty,
         summary=summary,
         priority_items=priority_items,
         group_totals={
-            "my_tasks": len(my_tasks),
-            "running_jobs": len(running_jobs),
+            "my_tasks": totals[0],
+            "running_jobs": totals[1],
             "attention_items": len(attention_items),
-            "recent_completed": len(recent_completed),
+            "recent_completed": totals[2],
         },
-        my_tasks=my_tasks[offset : offset + 20],
-        running_jobs=running_jobs[offset : offset + 20],
+        my_tasks=my_tasks[offset - skips[0] : offset - skips[0] + 20],
+        running_jobs=running_jobs[offset - skips[1] : offset - skips[1] + 20],
         attention_items=attention_items[offset : offset + 20],
-        recent_completed=recent_completed[offset : offset + 20],
+        recent_completed=recent_completed[offset - skips[2] : offset - skips[2] + 20],
     )
 
 
@@ -668,18 +690,13 @@ async def build_todos(
     reviews = (
         shared["reviews"]
         if shared is not None and "reviews" in shared
-        else await review_service.list_reviews(session, caller)
+        else (
+            await review_service.list_reviews_page(session, caller, queue="open", page_size=None)
+        )[0]
     )
     pending_reviews = sum(item.can_decide and item.status == "pending_reviewer" for item in reviews)
     failed_reviews = sum(item.can_decide and item.status == "approval_failed" for item in reviews)
-    upload_status = case(
-        # Keep the same precedence as ingest_review_state.effective_status:
-        # historical cancelled tasks can have cancel_requested=False and retain
-        # an earlier rejected review, but must never reappear as an upload todo.
-        (IngestTask.status == "cancelled", IngestTask.status),
-        (ReviewTask.status.in_({"rejected", "cancelled"}), ReviewTask.status),
-        else_=IngestTask.status,
-    )
+    upload_status = effective_status_expression()
     counts_by_status = {
         status: count
         for status, count in (
@@ -701,17 +718,20 @@ async def build_todos(
     }
     pending_ingest = sum(counts_by_status.get(status, 0) for status in _INGEST_PENDING_STATUSES)
     failed_ingest = sum(counts_by_status.get(status, 0) for status in _INGEST_FAILED_STATUSES)
-    access_inbox = await original_access_service.list_requests(
-        session, caller, box="inbox", status="pending"
-    )
-
+    access_total = shared.get("access_total") if shared is not None else None
+    if access_total is None:
+        access_total = (
+            await original_access_service.list_requests(
+                session, caller, box="inbox", status="pending"
+            )
+        ).total
     counts = {
         "review_approval_failed": failed_reviews,
         "review_pending": pending_reviews,
         "ingest_pending": pending_ingest,
         "ingest_failed": failed_ingest,
         "ingest_rejected": counts_by_status.get("rejected", 0),
-        "original_access_pending": access_inbox.total,
+        "original_access_pending": access_total,
     }
     items = [_todo_item(key, count) for key, count in counts.items() if count > 0]
     items.sort(key=lambda item: (_SEVERITY_ORDER[item.severity], -item.count, item.key))

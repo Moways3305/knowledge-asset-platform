@@ -18,6 +18,7 @@ from app.models.notification import NotificationPreference
 from app.schemas.enums import AuditLogType
 from app.schemas.notification_inbox import InboxGroup, InboxPreferences, InboxResponse
 from app.services import audit, notification_reader
+from app.services.notification_uploads import UploadPage, upload_page
 
 
 def aware(value):
@@ -103,10 +104,19 @@ def matches(row, filters):
     )
 
 
-async def authorized_rows(session, caller, snapshot, storage=None, view=None):
+async def authorized_rows(
+    session, caller, snapshot, storage=None, view=None, *, skip_uploads=False, only_ids=None
+):
     result = []
     async for chunk in notification_reader._visible_chunks(
-        session, caller, storage=storage, include_hidden=True, snapshot_at=snapshot, inbox_view=view
+        session,
+        caller,
+        storage=storage,
+        include_hidden=True,
+        snapshot_at=snapshot,
+        inbox_view=view,
+        skip_uploads=skip_uploads,
+        only_ids=only_ids,
     ):
         result.extend(chunk)
     return result
@@ -143,27 +153,18 @@ async def archive_old_read(session, caller, rows, prefs):
         await session.commit()
 
 
-async def inbox(session, caller, filters, page, page_size, storage=None, snapshot=None):
+async def inbox(
+    session, caller, filters, page, page_size, storage=None, snapshot=None, *, summary_only=False
+):
     snapshot = min(snapshot, utc_now()) if snapshot else utc_now()
-    rows = await authorized_rows(
-        session, caller, snapshot, storage, None if filters.include_archived else filters.view
-    )
-    await archive_old_read(session, caller, rows, await preferences(session, caller.user_id))
+    prefs = await preferences(session, caller.user_id)
+    view = None if filters.include_archived else filters.view
+    indexed = view in {"inbox", "unread"} and not prefs.auto_archive_days
+    rows = await authorized_rows(session, caller, snapshot, storage, view, skip_uploads=indexed)
+    await archive_old_read(session, caller, rows, prefs)
     keys = await group_keys(session, [row for row, _ in rows])
     selected = defaultdict(list)
     unread, unseen = set(), set()
-    projects = {row.project_id for row, _ in rows if row.project_id}
-    names = (
-        dict(
-            (
-                await session.execute(
-                    select(Project.id, Project.name).where(Project.id.in_(projects))
-                )
-            ).all()
-        )
-        if projects
-        else {}
-    )
     for row, target in rows:
         key = keys[row.id]
         if row.archived_at is None and row.deleted_at is None:
@@ -173,8 +174,46 @@ async def inbox(session, caller, filters, page, page_size, storage=None, snapsho
                 unseen.add(key)
         if matches(row, filters):
             selected[key].append((row, target))
+    offset = (page - 1) * page_size
+    uploads = UploadPage()
+    other_groups = len(selected)
+    if indexed:
+        uploads = await upload_page(
+            session, caller, snapshot, filters, offset, page_size, other_groups, summary_only
+        )
+        for start in range(0, len(uploads.ids), 200):
+            members = await authorized_rows(
+                session, caller, snapshot, storage, view, only_ids=uploads.ids[start : start + 200]
+            )
+            member_keys = await group_keys(session, [r for r, _ in members])
+            for member, fact in members:
+                if matches(member, filters):
+                    selected[member_keys[member.id]].append((member, fact))
+    projects = {row.project_id for row, _ in rows if row.project_id} | uploads.projects
+    names = (
+        dict(
+            (
+                await session.execute(
+                    select(Project.id, Project.name).where(Project.id.in_(projects))
+                )
+            ).all()
+        )
+        if projects and not summary_only
+        else {}
+    )
     groups = []
-    for key, members in selected.items():
+    offset -= uploads.skipped
+    page_keys = (
+        []
+        if summary_only
+        else sorted(
+            selected,
+            key=lambda key: (aware(selected[key][0][0].created_at), selected[key][0][0].id),
+            reverse=True,
+        )[offset : offset + page_size]
+    )
+    for key in page_keys:
+        members = selected[key]
         row, target = members[0]  # Keyset traversal is newest first.
         # Batch counts count distinct live targets, not progress event volume.
         latest_targets = {}
@@ -197,12 +236,12 @@ async def inbox(session, caller, filters, page, page_size, storage=None, snapsho
             )
         )
     return InboxResponse(
-        items=groups[(page - 1) * page_size : page * page_size],
-        total=len(groups),
-        unread_count=len(unread),
-        unseen_count=len(unseen),
+        items=groups,
+        total=other_groups + uploads.total,
+        unread_count=len(unread) + uploads.unread,
+        unseen_count=len(unseen) + uploads.unseen,
         snapshot_at=snapshot,
-        categories=sorted({row.category for row, _ in rows}),
+        categories=sorted({row.category for row, _ in rows} | uploads.categories),
         projects=[{"id": str(key), "name": value} for key, value in names.items()],
     )
 
@@ -260,12 +299,15 @@ async def act(session, caller, body, trace_id):
     if body.action == "seen":
         query = query.where(N.seen_at.is_(None))
     rows = list(await session.scalars(query))
-    keys = await group_keys(session, rows) if not body.all_matching else {}
+    excluded = set(body.excluded_group_ids)
+    keys = await group_keys(session, rows) if not body.all_matching or excluded else {}
     selected_keys = set(body.group_ids)
     selected = [
         row
         for row in rows
-        if matches(row, body.filters) and (body.all_matching or keys[row.id] in selected_keys)
+        if matches(row, body.filters)
+        and (body.all_matching or keys[row.id] in selected_keys)
+        and (not excluded or keys[row.id] not in excluded)
     ]
     now, count = utc_now(), 0
     for row in selected:

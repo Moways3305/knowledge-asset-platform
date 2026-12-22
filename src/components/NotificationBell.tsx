@@ -49,8 +49,11 @@ export default function NotificationBell() {
   const [mutating, setMutating] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [selected, setSelected] = useState<string[]>([]);
-  const [all, setAll] = useState(false);
+  // In all-matching mode the same set holds exclusions from the pinned snapshot.
+  const [{ all, ids: selected }, setSelection] = useState<{ all: boolean; ids: string[] }>({
+    all: false,
+    ids: [],
+  });
   const [expanded, setExpanded] = useState<string>();
   const [settings, setSettings] = useState(false);
   const [cleanup, setCleanup] = useState(false);
@@ -81,8 +84,17 @@ export default function NotificationBell() {
       const timeout = window.setTimeout(() => abort.abort(), 30_000);
       if (!quiet) setBusy(true);
       try {
-        const fresh = await fetchInbox(filters, 1, undefined, abort.signal);
-        const pinned = (quiet && opened.current) || append;
+        const summaryOnly = !opened.current && !see && !append;
+        const fresh = await fetchInbox(filters, 1, undefined, abort.signal, summaryOnly);
+        if (seq !== request.current || abort.signal.aborted) return;
+        if (summaryOnly) {
+          setUnseen(fresh.unseen_count);
+          setUnread(fresh.unread_count);
+          setError("");
+          return;
+        }
+        // Only explicitly accepting new arrivals may move an existing selection's cutoff.
+        const pinned = !see && snapshot.current !== undefined;
         const at = pinned ? (snapshot.current ?? fresh.snapshot_at) : fresh.snapshot_at;
         let result =
           at === fresh.snapshot_at ? fresh : await fetchInbox(filters, 1, at, abort.signal);
@@ -99,19 +111,32 @@ export default function NotificationBell() {
           projects: fresh.projects,
           categories: fresh.categories,
         });
-        setItems((current) =>
-          pinned
-            ? [
-                ...current.flatMap((old) => {
-                  const next = loaded.find((row) => row.id === old.id);
-                  return next ? [next] : [];
-                }),
-                ...loaded.filter((row) => !current.some((old) => old.id === row.id)),
-              ]
-            : loaded,
+        const byId = new Map(loaded.map((row) => [row.id, row]));
+        setItems((current) => {
+          if (!pinned) return [...byId.values()];
+          // Preserve the reader's position when refreshing a pinned list.
+          const remaining = new Map(byId);
+          const ordered: NotificationGroup[] = [];
+          for (const old of current) {
+            const next = remaining.get(old.id);
+            if (next) {
+              ordered.push(next);
+              remaining.delete(old.id);
+            }
+          }
+          return [...ordered, ...remaining.values()];
+        });
+        setExpanded((current) => (current && byId.has(current) ? current : undefined));
+        // An excluded group can move out of the loaded pages. Dropping its ID
+        // here would silently select it again for the next cross-page action.
+        setSelection((current) =>
+          current.all
+            ? current
+            : {
+                all: false,
+                ids: current.ids.filter((id) => byId.has(id)),
+              },
         );
-        setExpanded((current) => (loaded.some((row) => row.id === current) ? current : undefined));
-        setSelected((current) => current.filter((id) => loaded.some((row) => row.id === id)));
         setUnseen(fresh.unseen_count);
         setUnread(fresh.unread_count);
         setError("");
@@ -144,8 +169,7 @@ export default function NotificationBell() {
   useEffect(() => {
     pages.current = 1;
     snapshot.current = undefined;
-    setSelected([]);
-    setAll(false);
+    setSelection({ all: false, ids: [] });
     setExpanded(undefined);
     setItems([]);
     void load();
@@ -183,8 +207,7 @@ export default function NotificationBell() {
       setNotice(`已${ACTIONS[body.action] ?? "更新"} ${result.affected_count} 条消息。`);
       setConfirmation(undefined);
       setCleanup(false);
-      setSelected([]);
-      setAll(false);
+      setSelection({ all: false, ids: [] });
       await load(true);
       return true;
     } catch {
@@ -201,7 +224,11 @@ export default function NotificationBell() {
       action: name,
       snapshot_at: snapshot.current,
       filters,
-      ...(groups ? { group_ids: groups } : all ? { all_matching: true } : { group_ids: selected }),
+      ...(groups
+        ? { group_ids: groups }
+        : all
+          ? { all_matching: true, ...(selected.length && { excluded_group_ids: selected }) }
+          : { group_ids: selected }),
     };
     if (name === "delete") setConfirmation(body);
     else void mutate(body);
@@ -240,7 +267,9 @@ export default function NotificationBell() {
 
     setOpen(false);
   };
-  const selectedCount = all ? (data?.total ?? 0) : selected.length;
+  const selectedIds = new Set(selected);
+  const isSelected = (id: string) => all !== selectedIds.has(id);
+  const selectedCount = all ? Math.max(0, (data?.total ?? 0) - selectedIds.size) : selectedIds.size;
   const bulkActions: InboxActionName[] =
     filters.view === "trash"
       ? ["restore"]
@@ -258,6 +287,15 @@ export default function NotificationBell() {
         aria-expanded={open}
         onClick={() => {
           setOpen(true);
+          snapshot.current = undefined;
+          setData(undefined);
+          setItems([]);
+          setExpanded(undefined);
+          setError("");
+          pages.current = 1;
+          setSelection({ all: false, ids: [] });
+          setConfirmation(undefined);
+          setCleanup(false);
           setNotice("");
           void load(false, true);
         }}
@@ -326,8 +364,7 @@ export default function NotificationBell() {
             title="刷新通知"
             disabled={busy || mutating}
             onClick={() => {
-              setSelected([]);
-              setAll(false);
+              setSelection({ all: false, ids: [] });
               void load(false, true);
             }}
           >
@@ -338,7 +375,7 @@ export default function NotificationBell() {
         {error && (
           <div className="inbox-feedback is-error" role="alert">
             {error}
-            <button onClick={() => void load()}>重试加载</button>
+            <button onClick={() => void load(false, !snapshot.current)}>重试加载</button>
           </div>
         )}
         {notice && (
@@ -444,8 +481,7 @@ export default function NotificationBell() {
           <button
             className="inbox-new"
             onClick={() => {
-              setSelected([]);
-              setAll(false);
+              setSelection({ all: false, ids: [] });
               void load(false, true);
             }}
           >
@@ -458,11 +494,15 @@ export default function NotificationBell() {
               <input
                 type="checkbox"
                 aria-label="选择当前已加载消息"
-                checked={items.length > 0 && (all || selected.length === items.length)}
+                checked={items.length > 0 && items.every((item) => isSelected(item.id))}
                 disabled={!items.length || mutating}
                 onChange={(e) => {
-                  setAll(false);
-                  setSelected(e.target.checked ? items.map((row) => row.id) : []);
+                  const loaded = new Set(items.map((row) => row.id));
+                  const offPage = selected.filter((id) => !loaded.has(id));
+                  setSelection({
+                    all,
+                    ids: e.target.checked !== all ? [...offPage, ...loaded] : offPage,
+                  });
                 }}
               />
               已选 {selectedCount} 组
@@ -471,8 +511,7 @@ export default function NotificationBell() {
               <button
                 disabled={mutating}
                 onClick={() => {
-                  setAll(true);
-                  setSelected([]);
+                  setSelection({ all: true, ids: [] });
                 }}
               >
                 选择全部 {data?.total ?? 0} 组（跨页）
@@ -483,8 +522,7 @@ export default function NotificationBell() {
                 <button
                   disabled={mutating}
                   onClick={() => {
-                    setSelected([]);
-                    setAll(false);
+                    setSelection({ all: false, ids: [] });
                   }}
                 >
                   取消选择
@@ -501,7 +539,7 @@ export default function NotificationBell() {
                 ))}
               </>
             )}
-            {filters.view !== "trash" && filters.view !== "archived" && (
+            {filters.view === "inbox" && (
               <button
                 disabled={mutating || !snapshot.current}
                 onClick={() =>
@@ -534,15 +572,16 @@ export default function NotificationBell() {
                 <input
                   type="checkbox"
                   aria-label={`选择${group.latest.title}`}
-                  checked={all || selected.includes(group.id)}
+                  checked={isSelected(group.id)}
                   disabled={mutating}
                   onChange={(e) => {
-                    setAll(false);
-                    setSelected((current) =>
-                      e.target.checked
-                        ? [...current, group.id]
-                        : current.filter((id) => id !== group.id),
-                    );
+                    const include = e.target.checked !== all;
+                    setSelection({
+                      all,
+                      ids: include
+                        ? [...selected, group.id]
+                        : selected.filter((id) => id !== group.id),
+                    });
                   }}
                 />
                 <div className="inbox-message">

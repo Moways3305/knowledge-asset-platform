@@ -1144,6 +1144,7 @@ async def list_pending(
     statuses: set[str] | None = None,
     storage: LocalFileStorage | None = None,
     include_duplicates: bool = True,
+    task_ids: set[uuid.UUID] | None = None,
 ) -> list[PendingIngestItem]:
     """业务侧待确认任务列表。
 
@@ -1181,6 +1182,8 @@ async def list_pending(
     )
     if source is not None:
         stmt = stmt.where(IngestTask.source == source)
+    if task_ids is not None:
+        stmt = stmt.where(IngestTask.id.in_(task_ids))
     if statuses is not None:
         stmt = stmt.where(IngestTask.status.in_(statuses))
 

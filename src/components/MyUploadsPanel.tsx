@@ -1,3 +1,4 @@
+import PagePagination from "./PagePagination";
 import { RefreshParseButton } from "./operations/AssetTools";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
@@ -6,6 +7,7 @@ import { ApiError } from "../api/http";
 import {
   queryChoice,
   queryDate,
+  queryPage,
   useKnowledgeQueryState,
 } from "../pages/controllers/knowledgeQueryState";
 import type { MyUploadItemDTO } from "../types/ingest";
@@ -45,6 +47,9 @@ export default function MyUploadsPanel({
   const [error, setError] = useState<string | null>(null);
   const { query, updateQuery } = useKnowledgeQueryState();
   const requestedTask = query.get("task_id") ?? "";
+  const page = requestedTask ? 1 : queryPage(query);
+  const pageSize = 50;
+  const [total, setTotal] = useState(0);
   const scope = queryChoice(query, "upload_scope", ["", "personal", "project", "company"], "");
   const status = queryChoice(query, "upload_status", ["", ...Object.keys(statusLabels)], "");
   const duplicate = queryChoice(
@@ -73,6 +78,8 @@ export default function MyUploadsPanel({
       requestedTask
         ? { taskId: requestedTask }
         : {
+            page,
+            pageSize,
             scope: scope || undefined,
             finalStatus: status || undefined,
             duplicateResult: duplicate || undefined,
@@ -81,7 +88,14 @@ export default function MyUploadsPanel({
           },
     )
       .then((value) => {
-        if (live) setItems(value);
+        if (!live) return;
+        const last = Math.max(1, Math.ceil(value.total / pageSize));
+        if (page > last) {
+          updateQuery({ page: last }, { replace: true });
+          return;
+        }
+        setItems(value.items);
+        setTotal(value.total);
       })
       .catch((reason) => {
         if (live) setError(reason instanceof ApiError ? reason.message : "上传记录加载失败");
@@ -92,7 +106,7 @@ export default function MyUploadsPanel({
     return () => {
       live = false;
     };
-  }, [duplicate, scope, since, status, until, requestedTask]);
+  }, [duplicate, scope, since, status, until, requestedTask, page, updateQuery]);
 
   const [filtersOpen, setFiltersOpen] = useState(false);
   const filterCount = [scope, status, duplicate, since, until].filter(Boolean).length;
@@ -274,6 +288,15 @@ export default function MyUploadsPanel({
             </article>
           ))}
         </div>
+      )}
+      {!loading && !error && total > pageSize && (
+        <PagePagination
+          page={page}
+          totalPages={Math.ceil(total / pageSize)}
+          summary={`共 ${total} 条`}
+          ariaLabel="上传记录分页"
+          onPageChange={(next) => updateQuery({ page: next })}
+        />
       )}
     </section>
   );
